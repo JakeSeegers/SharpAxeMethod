@@ -71,7 +71,7 @@ To reset the passphrase, run this in the SQL editor. Then set a new passphrase o
 delete from public.gesture_owner;
 ```
 
-The room code protects the live relay. Anyone who knows your room code can send gestures to your display page while it is open. Each opening of the display page makes a new random code of 10 characters.
+The room code protects the live relay. Anyone who knows your room code can send gestures to your display page while it is open. The display page makes a random code of 10 characters and keeps it after a reload, so a paired phone connects again by itself. To stop an old phone or link, select **New room code**.
 
 ## Publish on GitHub Pages
 
@@ -96,7 +96,7 @@ The phone gives feedback for each result:
 
 - On Android, it vibrates.
 - On iOS Safari, which has no vibration, it plays a short sound.
-- Both show a green flash for a sent gesture and a red flash for a rejected one.
+- Both show a green flash when the display page confirms the gesture, and a red flash for a rejected or undelivered one.
 
 The display page shows the gesture name and the confidence for one second.
 
@@ -109,6 +109,24 @@ A gesture is sent only if all of these conditions are true:
 The phone keeps the screen on while the page is open, where the browser supports the Screen Wake Lock API. The top of the phone page shows the sample rate that the phone actually delivers.
 
 To end a session, select **End session**. If the cloud is unlocked, the page saves to the cloud first.
+
+### Connection and delivery
+
+After you select **Start**, the phone tries to stay connected until you select **End session**.
+
+- **Delivery confirmation.** The display page confirms each gesture that it gets. The phone shows "Delivered" or "Not delivered" under the result. If no confirmation comes in 1.5 seconds, the phone sends the gesture again. The display page runs each gesture only once, also if it gets it two times.
+- **Short breaks.** While the connection is down, gestures wait on the phone and go out when it comes back. A gesture that is not delivered in 10 seconds is dropped, because a late command is worse than no command.
+- **Automatic reconnect.** When the connection fails, both pages connect again by themselves. The wait between tries increases: 1, 2, 4, 8, then 15 seconds. The status pill shows "Reconnecting in N s". Select the pill to try at once.
+- **Network and sleep.** When the network comes back, or the page becomes visible after 10 seconds or more, the page makes a new connection at once. "No network" shows while the phone has no network.
+- **Hidden tabs.** The keep-alive signal runs in a Web Worker, so a hidden display tab on the PC stays connected.
+- **Reloads.** If the phone page reloads, it starts the session again by itself. Where the phone needs a tap for motion access (iOS), select **Resume session**. The display page keeps its room code after a reload.
+- **Screen on.** Both pages keep the screen on while they are visible, where the browser supports it.
+
+Things the pages cannot fix:
+
+- A phone with its screen off, or with the browser in the background, stops the page. Keep the phone page open and visible. iOS before 16.4 cannot keep the screen on: set Auto-Lock to a longer time.
+- A sleeping PC drops the connection. The display page connects again when the PC wakes up.
+- A free Supabase project is paused after about a week with no use. After 6 failed tries, the pages show a message about this. Restore the project in the Supabase dashboard.
 
 ## Train the gestures
 
@@ -354,7 +372,7 @@ A watch (Garmin Connect IQ), a webcam with MediaPipe, or a medicine-ball tracker
 { "gesture": "circle", "confidence": 0.9, "time": 1733580000000, "source": "watch" }
 ```
 
-- A source in a separate page or device joins the room with `connectRelay({ room, role: "watch" })` from `shared/relay.js` and calls `send(event)`.
+- A source in a separate page or device joins the room with `connectRelay({ room, role: "watch" })` from `shared/relay.js` and calls `send(event)`. `send()` resolves with `{ delivered, reason, tries }`. To get confirmation and resend, give the event no `id`: the relay adds one.
 - A source inside the display page (for example MediaPipe on the webcam) calls `handleGesture(event)` in `display/display.js` directly.
 
 ## Files
@@ -364,12 +382,13 @@ phone/          phone page: capture.js (sensors), feedback.js, phone.js
 display/        display page: display.js, log.js, actions/ (panels, flashcards, timer, custom)
                 custom-actions.js (action types, placeholders), action-runner.js, action-editor.js
 recognition/    preprocess.js, dtw.js, recognizer.js (no browser code)
-shared/         config.js, relay.js, cloud.js, sync.js, store.js, ui.js, csv.js, names.js
+shared/         config.js, relay.js (connection, reconnect), delivery.js (confirmation, resend),
+                relay-status.js, wake.js, cloud.js, sync.js, store.js, ui.js, csv.js, names.js
 config/         recognition.json, profiles.json
 content/        panels.json
 decks/          sample.json, sample.csv
 supabase/       setup.sql
-tests/          recognition.test.js, actions.test.js, fixtures/
+tests/          recognition.test.js, actions.test.js, delivery.test.js, fixtures/
 tools/          make-fixtures.mjs
 vendor/         qrcode.mjs (MIT), README.md
 ```

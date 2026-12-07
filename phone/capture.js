@@ -99,32 +99,5 @@ export function createCapture({ onRate } = {}) {
   };
 }
 
-/** Keep the screen on. Returns an object with release(). Does nothing where not supported. */
-export function keepScreenAwake(onChange) {
-  let lock = null;
-  let wanted = true;
-  async function request() {
-    if (!("wakeLock" in navigator) || !wanted || document.visibilityState !== "visible") return;
-    try {
-      lock = await navigator.wakeLock.request("screen");
-      onChange?.(true);
-      lock.addEventListener("release", () => onChange?.(false));
-    } catch {
-      onChange?.(false);
-    }
-  }
-  const onVisible = () => {
-    if (document.visibilityState === "visible") request();
-  };
-  document.addEventListener("visibilitychange", onVisible);
-  request();
-  if (!("wakeLock" in navigator)) onChange?.(null);
-  return {
-    release() {
-      wanted = false;
-      document.removeEventListener("visibilitychange", onVisible);
-      lock?.release().catch(() => {});
-      lock = null;
-    },
-  };
-}
+// keepScreenAwake moved to shared/wake.js (the display page uses it too).
+export { keepScreenAwake } from "../shared/wake.js";

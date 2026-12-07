@@ -6,7 +6,9 @@
 // or call handleGesture() directly from inside this page.
 
 import qrcode from "../vendor/qrcode.mjs";
-import { connectRelay, makeRoomCode, relayKind, DEFAULT_GESTURES } from "../shared/relay.js";
+import { connectRelay, makeRoomCode, relayKind, isValidRoom, DEFAULT_GESTURES } from "../shared/relay.js";
+import { keepScreenAwake } from "../shared/wake.js";
+import { statusText } from "../shared/relay-status.js";
 import * as store from "../shared/store.js";
 import { $, el, toast, setPill, download, pickFile, choose, askText } from "../shared/ui.js";
 import { mountCloudPanel } from "../shared/cloud-ui.js";
@@ -456,13 +458,16 @@ function renderQr() {
   $("#roomCode").textContent = room;
 }
 
+let warnedSlow = false;
 function onRelayStatus(status, detail) {
-  const kind = relayKind() === "local" ? " (local test)" : "";
-  if (status === "connected") setPill($("#relayPill"), "ok", "Relay connected" + kind);
-  else if (status === "connecting") setPill($("#relayPill"), "warn", "Relay connecting…");
-  else if (status === "error") setPill($("#relayPill"), "error", "Relay error");
-  else setPill($("#relayPill"), "idle", "Relay closed");
-  if (status === "error" && detail) toast("Relay: " + detail, "error", 6000);
+  const t = statusText(status, detail, relayKind());
+  setPill($("#relayPill"), t.state, t.text);
+  $("#relayPill").title = t.title || "";
+  if (status === "connected") warnedSlow = false;
+  if (t.warn && !warnedSlow) {
+    warnedSlow = true;
+    toast(t.warn, "error", 10000);
+  }
 }
 
 function onPeers(roles) {
@@ -477,9 +482,13 @@ $("#togglePairBtn").addEventListener("click", () => {
   $("#pairBox").hidden = !$("#pairBox").hidden;
 });
 
-async function openRoom() {
+// The room code stays the same after a reload, so a phone that is already
+// paired connects again by itself. "New room code" makes a new one.
+async function openRoom({ fresh = false } = {}) {
   relay?.close();
-  room = makeRoomCode();
+  const saved = store.getSetting("displayRoom", "");
+  room = !fresh && isValidRoom(saved) ? saved : makeRoomCode();
+  store.setSetting("displayRoom", room);
   renderQr();
   setPill($("#phonePill"), "warn", "Phone: not connected");
   try {
@@ -489,7 +498,15 @@ async function openRoom() {
   }
 }
 
-$("#newRoomBtn").addEventListener("click", openRoom);
+$("#newRoomBtn").addEventListener("click", async () => {
+  const ok = await choose({
+    title: "Make a new room code?",
+    message: "The phone must then scan the new QR code, or type the new code.",
+    choices: [{ label: "New room code", value: true, primary: true }],
+  });
+  if (ok) openRoom({ fresh: true });
+});
+$("#relayPill").addEventListener("click", () => relay?.reconnect());
 $("#copyLinkBtn").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(phoneUrl());
@@ -550,3 +567,5 @@ renderLog();
 renderCounters();
 renderSecrets();
 openRoom();
+// Keep the PC screen on while this page is visible (a sleeping PC drops the connection).
+keepScreenAwake();

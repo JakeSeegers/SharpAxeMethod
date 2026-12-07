@@ -10,9 +10,18 @@
 // connectRelay() picks the Supabase Realtime Broadcast relay when CONFIG has a
 // Supabase URL and key. Otherwise it uses a local relay (BroadcastChannel) that
 // works only between tabs of one browser. The local relay is for development.
+//
+// Robustness (see also shared/delivery.js):
+// - The phone keeps each event until the display confirms it, and sends it again
+//   if needed. The display runs each event once.
+// - When the connection fails or closes, the relay connects again by itself,
+//   with a longer wait after each failed try (1 s, 2 s, 4 s, ... at most 15 s).
+// - It connects again at once when the network comes back or the page becomes
+//   visible, and it checks the connection every few seconds.
 
 import { CONFIG } from "./config.js";
-import { getSupabase, supabaseConfigured } from "./supabase.js";
+import { getSupabase, supabaseConfigured, onHeartbeat } from "./supabase.js";
+import { createDelivery, isEventId } from "./delivery.js";
 
 /** The built-in gestures. On the phone you can rename them, delete them, and add your own. */
 export const DEFAULT_GESTURES = [
@@ -62,6 +71,7 @@ export function cleanEvent(e) {
     source: typeof e.source === "string" && NAME_PATTERN.test(e.source) ? e.source : "unknown",
     // Optional readable name, for custom gestures (plain text, at most 40 characters).
     label: typeof e.label === "string" ? e.label.replace(/[\u0000-\u001f]/g, "").slice(0, 40) : undefined,
+    id: isEventId(e.id) ? e.id : undefined,
   };
 }
 
@@ -69,101 +79,276 @@ export function relayKind() {
   return supabaseConfigured() ? "supabase" : "local";
 }
 
+const RESERVED_EVENTS = new Set(["gesture", "ack"]);
+const BACKOFF_MS = [1000, 2000, 4000, 8000, 15000];
+const WATCHDOG_MS = 5000;
+const HIDDEN_RECONNECT_MS = 10000; // after the page was hidden this long, make a fresh connection
+
 /**
- * Connect to a room.
+ * Connect to a room. The relay keeps trying to connect until close() is called.
  * @param {object} p
  * @param {string} p.room
  * @param {string} p.role         "phone" or "display" (or a future source name)
  * @param {(e: object) => void} [p.onGesture]
- * @param {(status: string, detail?: string) => void} [p.onStatus]  connecting | connected | error | closed
+ * @param {(status: string, detail?: object) => void} [p.onStatus]
+ *   connecting | connected | reconnecting {attempt, waitMs, message} | offline | closed
  * @param {(roles: string[]) => void} [p.onPeers]  roles of the OTHER pages in the room
- * @returns {Promise<{ kind: string, send(e: object): Promise<boolean>, broadcast(event: string, payload: any): Promise<boolean>, close(): void }>}
- *   send() sends a gesture event. broadcast() sends any other message to the room
- *   (for clients outside these pages; the gesture pages ignore it).
+ * @param {object} [p.delivery]   options for shared/delivery.js
+ * @returns {Promise<{ kind: string, readonly status: string, send(e: object): Promise<{delivered: boolean, reason?: string, tries: number, ms: number}>,
+ *   broadcast(event: string, payload: any): Promise<boolean>, reconnect(): void, close(): void }>}
+ *   send() sends a gesture event and resolves when the display confirms it (or when it is dropped).
+ *   broadcast() sends any other message to the room (for clients outside these pages).
  */
 export async function connectRelay(p) {
   if (!isValidRoom(p.room)) throw new Error("Room code is not valid");
-  const handlers = {
-    onGesture: (e) => {
-      const c = cleanEvent(e);
+  let status = "connecting";
+  const onStatus = (s, d) => {
+    const was = status;
+    status = s;
+    p.onStatus?.(s, d);
+    if (s === "connected" && was !== "connected") delivery.flush();
+  };
+  const me = p.role + "-" + makeRoomCode(6);
+  const transport = (relayKind() === "supabase" ? supabaseTransport : localTransport)({
+    room: p.room,
+    role: p.role,
+    me,
+    onMessage: (event, payload) => delivery.receive(event, payload),
+    onStatus,
+    onPeers: p.onPeers || (() => {}),
+  });
+  const delivery = createDelivery({
+    transmit: (event, payload) => transport.transmit(event, payload),
+    isUp: () => status === "connected",
+    deliver: (payload) => {
+      const c = cleanEvent(payload);
       if (c) p.onGesture?.(c);
     },
-    onStatus: p.onStatus || (() => {}),
-    onPeers: p.onPeers || (() => {}),
+    options: p.delivery,
+  });
+  transport.start();
+
+  return {
+    kind: transport.kind,
+    get status() {
+      return status;
+    },
+    get waiting() {
+      return delivery.waiting;
+    },
+    send: (e) => delivery.send(e),
+    async broadcast(event, payload) {
+      if (RESERVED_EVENTS.has(event) || !/^[a-z][a-z0-9_-]{0,31}$/i.test(event)) return false;
+      return transport.transmit(event, payload);
+    },
+    reconnect: () => transport.reconnect(),
+    close() {
+      delivery.close();
+      transport.stop();
+      onStatus("closed");
+    },
   };
-  return relayKind() === "supabase" ? connectSupabase(p, handlers) : connectLocal(p, handlers);
 }
 
-async function connectSupabase({ room, role }, h) {
-  h.onStatus("connecting");
-  let client;
-  try {
-    client = await getSupabase();
-  } catch (e) {
-    h.onStatus("error", e.message);
-    throw e;
+/** Watch the page and the network, and call kick() when the connection may need help. */
+function watchPage(kick) {
+  let hiddenAt = 0;
+  const onVisibility = () => {
+    if (document.visibilityState === "hidden") hiddenAt = Date.now();
+    else kick({ fresh: hiddenAt && Date.now() - hiddenAt > HIDDEN_RECONNECT_MS });
+  };
+  const onOnline = () => kick({ fresh: true });
+  const onOffline = () => kick({ offline: true });
+  const onPageShow = (e) => e.persisted && kick({ fresh: true }); // back from the back/forward cache
+  document.addEventListener("visibilitychange", onVisibility);
+  window.addEventListener("online", onOnline);
+  window.addEventListener("offline", onOffline);
+  window.addEventListener("pageshow", onPageShow);
+  return () => {
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("online", onOnline);
+    window.removeEventListener("offline", onOffline);
+    window.removeEventListener("pageshow", onPageShow);
+  };
+}
+
+function supabaseTransport({ room, role, me, onMessage, onStatus, onPeers }) {
+  const topic = "gesture-room-" + room;
+  let client = null;
+  let channel = null;
+  let up = false;
+  let stopped = false;
+  let opening = false;
+  let attempt = 0;
+  let retryTimer = null;
+  let watchdog = null;
+  let unwatch = null;
+  let unheartbeat = null;
+
+  async function dropChannel(ch) {
+    if (!ch || !client) return;
+    try {
+      await Promise.race([client.removeChannel(ch), new Promise((r) => setTimeout(r, 3000))]);
+    } catch {
+      /* the channel can already be gone */
+    }
+    try {
+      ch.teardown?.();
+    } catch {
+      /* ignore */
+    }
+    // If the leave message could not go out, the client still lists the channel,
+    // and client.channel(topic) would give back the broken one.
+    if (client.getChannels?.().includes(ch)) client.realtime._remove?.(ch);
   }
-  const me = role + "-" + makeRoomCode(6);
-  const channel = client.channel("gesture-room-" + room, {
-    config: { broadcast: { self: false, ack: false }, presence: { key: me } },
-  });
 
-  channel.on("broadcast", { event: "gesture" }, ({ payload }) => h.onGesture(payload));
-  channel.on("presence", { event: "sync" }, () => {
-    const state = channel.presenceState();
-    const roles = [];
-    for (const [key, metas] of Object.entries(state)) {
-      if (key === me) continue;
-      for (const m of metas) roles.push(m.role);
+  function scheduleRetry(message) {
+    if (stopped) return;
+    up = false;
+    const old = channel;
+    channel = null;
+    dropChannel(old);
+    clearTimeout(retryTimer);
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      onStatus("offline");
+      return; // the "online" event starts the next try
     }
-    h.onPeers(roles);
-  });
+    const base = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
+    const waitMs = Math.round(base * (0.75 + Math.random() * 0.5));
+    attempt++;
+    onStatus("reconnecting", { attempt, waitMs, message });
+    retryTimer = setTimeout(open, waitMs);
+  }
 
-  channel.subscribe(async (status, err) => {
-    if (status === "SUBSCRIBED") {
-      h.onStatus("connected");
+  async function open({ fresh = false } = {}) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    if (stopped || opening) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      up = false;
+      onStatus("offline");
+      return;
+    }
+    opening = true;
+    try {
+      if (!up) onStatus(attempt ? "reconnecting" : "connecting", attempt ? { attempt, waitMs: 0 } : undefined);
       try {
-        await channel.track({ role, since: Date.now() });
+        client = await getSupabase();
       } catch (e) {
-        console.warn("Presence track failed", e);
+        opening = false;
+        return scheduleRetry(e.message);
       }
-    } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-      h.onStatus("error", err?.message || status);
-    } else if (status === "CLOSED") {
-      h.onStatus("closed");
+      if (stopped) return;
+      const old = channel;
+      channel = null;
+      up = false;
+      await dropChannel(old);
+      if (fresh) {
+        // A new socket: after a long sleep, the old one can look open but be dead.
+        try {
+          await client.realtime.disconnect();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (stopped) return;
+      const ch = client.channel(topic, { config: { broadcast: { self: false, ack: false }, presence: { key: me } } });
+      channel = ch;
+      ch.on("broadcast", { event: "gesture" }, ({ payload }) => ch === channel && onMessage("gesture", payload));
+      ch.on("broadcast", { event: "ack" }, ({ payload }) => ch === channel && onMessage("ack", payload));
+      ch.on("presence", { event: "sync" }, () => {
+        if (ch !== channel) return;
+        const roles = [];
+        for (const [key, metas] of Object.entries(ch.presenceState())) {
+          if (key === me) continue;
+          for (const m of metas) roles.push(m.role);
+        }
+        onPeers(roles);
+      });
+      ch.subscribe(async (s, err) => {
+        if (ch !== channel || stopped) return; // a message from an old channel
+        if (s === "SUBSCRIBED") {
+          up = true;
+          attempt = 0;
+          onStatus("connected");
+          try {
+            await ch.track({ role, since: Date.now() });
+          } catch (e) {
+            console.warn("Presence track failed", e);
+          }
+        } else if (s === "CHANNEL_ERROR" || s === "TIMED_OUT" || s === "CLOSED") {
+          scheduleRetry(err?.message || s);
+        }
+      });
+    } finally {
+      opening = false;
     }
-  });
+  }
+
+  function healthy() {
+    return !!(up && channel && client && channel.state === "joined" && client.realtime.isConnected());
+  }
+
+  function kick({ fresh = false, offline = false } = {}) {
+    if (stopped) return;
+    if (offline) {
+      up = false;
+      onStatus("offline");
+      return;
+    }
+    if (fresh || !healthy()) {
+      attempt = 0;
+      open({ fresh });
+    }
+  }
 
   return {
     kind: "supabase",
-    async send(e) {
+    start() {
+      unwatch = watchPage(kick);
+      unheartbeat = onHeartbeat((s) => {
+        if (up && (s === "timeout" || s === "error" || s === "disconnected")) scheduleRetry("keep-alive " + s);
+      });
+      watchdog = setInterval(() => {
+        if (stopped || opening) return;
+        if (up && !healthy()) scheduleRetry("connection lost");
+        else if (!up && !retryTimer && navigator.onLine !== false) open();
+      }, WATCHDOG_MS);
+      open();
+    },
+    async transmit(event, payload) {
+      if (!channel || !up) return false;
       try {
-        const r = await channel.send({ type: "broadcast", event: "gesture", payload: e });
-        return r === "ok";
+        return (await channel.send({ type: "broadcast", event, payload })) === "ok";
       } catch (err) {
         console.warn("Send failed", err);
         return false;
       }
     },
-    async broadcast(event, payload) {
-      if (event === "gesture" || !/^[a-z][a-z0-9_-]{0,31}$/i.test(event)) return false;
-      try {
-        return (await channel.send({ type: "broadcast", event, payload })) === "ok";
-      } catch {
-        return false;
-      }
-    },
-    close() {
-      client.removeChannel(channel);
+    reconnect: () => kick({ fresh: true }),
+    stop() {
+      stopped = true;
+      up = false;
+      clearTimeout(retryTimer);
+      clearInterval(watchdog);
+      unwatch?.();
+      unheartbeat?.();
+      dropChannel(channel);
+      channel = null;
     },
   };
 }
 
-function connectLocal({ room, role }, h) {
-  const bc = new BroadcastChannel("gesture-room-" + room);
-  const me = role + "-" + makeRoomCode(6);
+// Local test relay (BroadcastChannel): tabs of one browser only.
+// It has the same status events, so the reconnect display can be tested:
+// set localStorage "gesture.testOffline" to "1" to make it act as if the network is down.
+function localTransport({ room, role, me, onMessage, onStatus, onPeers }) {
+  let bc = null;
+  let timer = null;
+  let up = false;
   const seen = new Map(); // id -> { role, at }
   let lastPeers = "";
+  const testOffline = () => localStorage.getItem("gesture.testOffline") === "1";
 
   function reportPeers() {
     const now = Date.now();
@@ -172,44 +357,52 @@ function connectLocal({ room, role }, h) {
     const key = roles.sort().join(",");
     if (key !== lastPeers) {
       lastPeers = key;
-      h.onPeers(roles);
+      onPeers(roles);
     }
   }
 
-  bc.onmessage = ({ data }) => {
-    if (!data || data.from === me) return;
-    if (data.type === "hello") {
-      seen.set(data.from, { role: data.role, at: Date.now() });
-      reportPeers();
-    } else if (data.type === "bye") {
-      seen.delete(data.from);
-      reportPeers();
-    } else if (data.type === "gesture") h.onGesture(data.payload);
-  };
-  const hello = () => bc.postMessage({ type: "hello", from: me, role });
-  hello();
-  const timer = setInterval(() => {
-    hello();
+  function tick() {
+    if (testOffline()) {
+      if (up) onStatus("reconnecting", { attempt: 1, waitMs: 1000, message: "test offline" });
+      up = false;
+      return;
+    }
+    if (!up) {
+      up = true;
+      onStatus("connected", { local: true });
+    }
+    bc.postMessage({ type: "hello", from: me, role });
     reportPeers();
-  }, 2000);
-  h.onStatus("connected", "local test relay");
+  }
 
-  return Promise.resolve({
+  return {
     kind: "local",
-    async send(e) {
-      bc.postMessage({ type: "gesture", from: me, payload: e });
+    start() {
+      bc = new BroadcastChannel("gesture-room-" + room);
+      bc.onmessage = ({ data }) => {
+        if (!data || data.from === me || !up) return;
+        if (data.type === "hello") {
+          seen.set(data.from, { role: data.role, at: Date.now() });
+          reportPeers();
+        } else if (data.type === "bye") {
+          seen.delete(data.from);
+          reportPeers();
+        } else if (data.type === "msg") onMessage(data.event, data.payload);
+      };
+      tick();
+      timer = setInterval(tick, 1000);
+    },
+    async transmit(event, payload) {
+      if (!up) return false;
+      bc.postMessage({ type: "msg", event, from: me, payload });
       return true;
     },
-    async broadcast(event, payload) {
-      if (event === "gesture") return false;
-      bc.postMessage({ type: "message", event, from: me, payload });
-      return true;
-    },
-    close() {
+    reconnect: () => tick(),
+    stop() {
       clearInterval(timer);
-      bc.postMessage({ type: "bye", from: me });
-      bc.close();
-      h.onStatus("closed");
+      bc?.postMessage({ type: "bye", from: me });
+      bc?.close();
+      up = false;
     },
-  });
+  };
 }

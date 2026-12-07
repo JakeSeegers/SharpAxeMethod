@@ -9,6 +9,7 @@ import { gestureId, labelFromId } from "../shared/names.js";
 import * as store from "../shared/store.js";
 import { $, el, toast, setPill, choose, askText, download, pickFile } from "../shared/ui.js";
 import { mountCloudPanel } from "../shared/cloud-ui.js";
+import { statusText } from "../shared/relay-status.js";
 
 const params = new URLSearchParams(location.search);
 
@@ -69,14 +70,18 @@ let pressed = false;
 const relayPill = $("#relayPill");
 const peerPill = $("#peerPill");
 
+let warnedSlow = false;
 function onRelayStatus(status, detail) {
-  const kind = relayKind() === "local" ? " (local test)" : "";
-  if (status === "connected") setPill(relayPill, "ok", "Relay connected" + kind);
-  else if (status === "connecting") setPill(relayPill, "warn", "Connecting…");
-  else if (status === "error") setPill(relayPill, "error", "Relay error");
-  else setPill(relayPill, "idle", "Not connected");
-  if (status === "error" && detail) toast("Relay: " + detail, "error", 6000);
+  const t = statusText(status, detail, relayKind());
+  setPill(relayPill, t.state, t.text);
+  relayPill.title = t.title || "";
+  if (status === "connected") warnedSlow = false;
+  if (t.warn && !warnedSlow) {
+    warnedSlow = true;
+    toast(t.warn, "error", 10000);
+  }
 }
+relayPill.addEventListener("click", () => relay?.reconnect());
 
 function onPeers(roles) {
   const n = roles.filter((r) => r === "display").length;
@@ -93,15 +98,21 @@ async function connect(room) {
 
 $("#roomInput").value = params.get("room") || store.getSetting("lastRoom", "");
 
-$("#startBtn").addEventListener("click", async () => {
-  unlockAudio(); // must run in the tap
+// A session stays active after a reload (until End session), so the page
+// connects again by itself. Where motion permission needs a tap (iOS), the
+// page shows a Resume button.
+async function startSession({ tap }) {
+  if (tap) unlockAudio(); // must run in the tap
   const perm = await requestMotionPermission(); // iOS: must be the first await in the tap
+  if (!tap && perm === "denied") return false; // the caller shows the Resume button
   const room = $("#roomInput").value.trim();
   if (!isValidRoom(room)) return toast("Type the room code from the display page (8 or more letters and digits).", "warn");
   if (perm === "unsupported") toast("This browser gives no motion data. Only the test buttons work.", "warn", 6000);
   else if (perm === "denied") return toast("Motion permission was refused. On iOS, close the tab, open the page again, and select Allow.", "error", 8000);
   store.setSetting("lastRoom", room);
+  store.setSetting("activeSession", room);
   if (perm === "granted") capture.start();
+  wake?.release();
   wake = keepScreenAwake(renderSensorInfo);
   $("#joinPanel").hidden = true;
   $("#mainPanel").hidden = false;
@@ -111,12 +122,29 @@ $("#startBtn").addEventListener("click", async () => {
   } catch (e) {
     toast("Could not connect: " + e.message, "error", 6000);
   }
-});
+  return true;
+}
+
+$("#startBtn").addEventListener("click", () => startSession({ tap: true }));
+
+async function resumeSession() {
+  const active = store.getSetting("activeSession", "");
+  const urlRoom = params.get("room");
+  if (!isValidRoom(active) || (urlRoom && urlRoom !== active)) return;
+  $("#roomInput").value = active;
+  const started = await startSession({ tap: false });
+  if (!started) {
+    $("#startBtn").textContent = "Resume session";
+    toast("Select Resume session to continue.", "info", 5000);
+  }
+}
 
 $("#endBtn").addEventListener("click", async () => {
   // Save to the cloud at the end of the session (only if the cloud is unlocked).
   if (cloudUi.cloud.unlocked) await cloudUi.saveAll();
   else toast("Session ended. Your data is in this browser. Unlock the cloud to back it up.", "info", 5000);
+  store.setSetting("activeSession", "");
+  $("#startBtn").textContent = "Start";
   capture.stop();
   wake?.release();
   relay?.close();
@@ -307,11 +335,30 @@ async function recognize(samples) {
   await sendGesture(res.gesture, res.confidence);
 }
 
+const NOT_DELIVERED = {
+  not_connected: "no relay connection",
+  no_confirmation: "the display did not confirm it",
+  queue_full: "too many gestures waited",
+  closed: "the session ended",
+};
+
 async function sendGesture(gesture, confidence) {
   const event = { gesture, confidence: +confidence.toFixed(3), time: Date.now(), source: "phone", label: label(gesture) };
-  const ok = relay ? await relay.send(event) : false;
-  feedback(ok ? "ok" : "reject");
-  showResult(`<strong>${escapeHtml(label(gesture))}</strong> · ${Math.round(confidence * 100)}%` + (ok ? "" : "<br><span class='small'>Not sent: no relay connection.</span>"));
+  const head = `<strong>${escapeHtml(label(gesture))}</strong> · ${Math.round(confidence * 100)}%`;
+  if (!relay) {
+    feedback("reject");
+    return showResult(head + "<br><span class='small'>Not sent: no relay connection.</span>");
+  }
+  const waitingNote = relay.status === "connected" ? "Sending…" : "Waiting for the connection…";
+  showResult(head + `<br><span class='small'>${waitingNote}</span>`);
+  const r = await relay.send(event);
+  if (r.delivered) {
+    feedback("ok");
+    showResult(head + `<br><span class='small'>Delivered${r.tries > 1 ? ` (after ${r.tries} tries)` : ""}.</span>`);
+  } else {
+    feedback("reject");
+    showResult(head + `<br><span class='small'>Not delivered: ${NOT_DELIVERED[r.reason] || r.reason}.</span>`);
+  }
 }
 
 function recordExample(samples) {
@@ -478,3 +525,4 @@ retrain();
 renderSettings();
 renderSensorInfo();
 setMode("use");
+resumeSession();
