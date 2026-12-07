@@ -8,7 +8,7 @@
 import qrcode from "../vendor/qrcode.mjs";
 import { connectRelay, makeRoomCode, relayKind, DEFAULT_GESTURES } from "../shared/relay.js";
 import * as store from "../shared/store.js";
-import { $, el, toast, setPill, download, pickFile, choose } from "../shared/ui.js";
+import { $, el, toast, setPill, download, pickFile, choose, askText } from "../shared/ui.js";
 import { mountCloudPanel } from "../shared/cloud-ui.js";
 import { getLog, addEntry, markUndone, clearLog, logToCsv, csvToLog } from "./log.js";
 import { createRunner } from "./action-runner.js";
@@ -142,7 +142,7 @@ $("#newProfileBtn").addEventListener("click", async () => {
     choices: Object.entries(MODULE_LABELS).map(([value, lbl]) => ({ label: lbl, value, primary: value === "custom" })),
   });
   if (!module) return;
-  const name = prompt("Name of the new profile:", module === "custom" ? "My profile" : MODULE_LABELS[module]);
+  const name = await askText({ title: "New profile", message: "Name of the new profile:", value: module === "custom" ? "My profile" : MODULE_LABELS[module] });
   if (!name) return;
   const all = structuredClone(getProfiles());
   const id = uniqueId(name, all.profiles);
@@ -153,7 +153,7 @@ $("#newProfileBtn").addEventListener("click", async () => {
 });
 
 $("#duplicateProfileBtn").addEventListener("click", async () => {
-  const name = prompt("Name of the copy:", profile.label + " (copy)");
+  const name = await askText({ title: "Duplicate profile", message: "Name of the copy:", value: profile.label + " (copy)" });
   if (!name) return;
   const all = structuredClone(getProfiles());
   const copy = { ...structuredClone(profile), id: uniqueId(name, all.profiles), label: name.trim() };
@@ -162,8 +162,8 @@ $("#duplicateProfileBtn").addEventListener("click", async () => {
   await activateProfile(copy.id);
 });
 
-$("#renameProfileBtn").addEventListener("click", () => {
-  const name = prompt("New name of the profile:", profile.label);
+$("#renameProfileBtn").addEventListener("click", async () => {
+  const name = await askText({ title: "Rename profile", message: "New name of the profile:", value: profile.label });
   if (!name) return;
   updateProfile((p) => (p.label = name.trim()));
   renderProfilePicker();
@@ -268,8 +268,8 @@ function renderSecrets() {
   $("#secretList").replaceChildren(
     ...Object.keys(s).map((name) => el("li", { class: "row" },
       el("code", {}, `{{secret.${name}}}`),
-      el("button", { class: "quiet small", onclick: () => {
-        const v = prompt(`New value for ${name}:`);
+      el("button", { class: "quiet small", onclick: async () => {
+        const v = await askText({ title: "Change secret", message: `New value for ${name}:`, secret: true });
         if (v === null) return;
         store.save("secrets", { ...getSecrets(), [name]: v });
         renderSecrets();
@@ -282,10 +282,10 @@ function renderSecrets() {
       } }, "Delete")))
   );
 }
-$("#addSecretBtn").addEventListener("click", () => {
-  const name = gestureId(prompt("Name of the secret (letters, digits, _), for example ifttt_key:") || "");
+$("#addSecretBtn").addEventListener("click", async () => {
+  const name = gestureId((await askText({ title: "Add secret", message: "Name of the secret (letters, digits, _):", placeholder: "For example ifttt_key" })) || "");
   if (!name) return;
-  const value = prompt(`Value for ${name}:`);
+  const value = await askText({ title: "Add secret", message: `Value for ${name}:`, secret: true });
   if (value === null) return;
   store.save("secrets", { ...getSecrets(), [name]: value });
   renderSecrets();

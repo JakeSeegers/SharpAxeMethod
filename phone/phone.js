@@ -7,7 +7,7 @@ import { createRecognizer } from "../recognition/recognizer.js";
 import { connectRelay, isValidRoom, DEFAULT_GESTURES, relayKind } from "../shared/relay.js";
 import { gestureId, labelFromId } from "../shared/names.js";
 import * as store from "../shared/store.js";
-import { $, el, toast, setPill, choose, download, pickFile } from "../shared/ui.js";
+import { $, el, toast, setPill, choose, askText, download, pickFile } from "../shared/ui.js";
 import { mountCloudPanel } from "../shared/cloud-ui.js";
 
 const params = new URLSearchParams(location.search);
@@ -199,8 +199,8 @@ function mostCommon(list) {
   return Object.entries(n).sort((a, b) => b[1] - a[1])[0][0];
 }
 
-$("#addGestureBtn").addEventListener("click", () => {
-  const name = prompt("Name of the new gesture (for example Zigzag):");
+$("#addGestureBtn").addEventListener("click", async () => {
+  const name = await askText({ title: "Add gesture", message: "Name of the new gesture:", placeholder: "For example Zigzag", ok: "Add" });
   if (!name || !name.trim()) return;
   const id = gestureId(name);
   if (!id) return toast("Use letters or digits in the name.", "warn");
@@ -214,9 +214,9 @@ $("#addGestureBtn").addEventListener("click", () => {
   toast(`Added "${name.trim()}". Record ${defaults.training.targetPerGesture} examples. Then give it an action on the display page.`, "ok", 6000);
 });
 
-$("#renameGestureBtn").addEventListener("click", () => {
+$("#renameGestureBtn").addEventListener("click", async () => {
   if (!trainGesture) return;
-  const name = prompt("New name:", label(trainGesture));
+  const name = await askText({ title: "Rename gesture", message: "New name:", value: label(trainGesture), ok: "Rename" });
   if (!name || !name.trim()) return;
   const t = getTraining();
   t.gestures = getGestures(t).map((g) => (g.id === trainGesture ? { ...g, label: name.trim().slice(0, 40) } : g));
