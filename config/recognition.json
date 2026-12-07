@@ -1,0 +1,22 @@
+{
+  "minConfidence": 0.6,
+  "cooldownMs": 500,
+  "recognizer": {
+    "k": 3,
+    "band": 0.2,
+    "minDurationMs": 120,
+    "maxDurationMs": 4000,
+    "minPeakEnergy": 0.25
+  },
+  "preprocess": {
+    "points": 40,
+    "accelScale": 10,
+    "gyroScale": 300,
+    "gyroWeight": 1.0,
+    "trimThreshold": 0.08
+  },
+  "training": {
+    "targetPerGesture": 25,
+    "gestures": ["circle", "flick_right", "flick_left", "twist"]
+  }
+}

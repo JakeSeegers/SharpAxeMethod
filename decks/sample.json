@@ -1,0 +1,10 @@
+{
+  "name": "Sample deck",
+  "cards": [
+    { "front": "What does DTW stand for?", "back": "Dynamic time warping" },
+    { "front": "Which sensor measures rotation rate?", "back": "The gyroscope" },
+    { "front": "What is linear acceleration?", "back": "Acceleration without gravity" },
+    { "front": "Which gesture undoes the last action?", "back": "Twist (roll the wrist)" },
+    { "front": "What happens after a gesture is recognized?", "back": "A cooldown (500 ms by default) ignores new gestures" }
+  ]
+}

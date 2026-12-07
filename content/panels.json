@@ -1,0 +1,9 @@
+{
+  "title": "Study panels",
+  "sections": [
+    { "title": "1. Today's goal", "body": "Write the one thing that you want to understand at the end of this session.\n\nEdit content/panels.json to put your own sections here." },
+    { "title": "2. Key terms", "body": "List the terms that you must know. Say each definition out loud while you stand." },
+    { "title": "3. Practice questions", "body": "Answer three questions without notes. Then open your notes and correct the answers." },
+    { "title": "4. Summary", "body": "Explain the topic in five sentences. Draw a circle in the air to close this panel." }
+  ]
+}

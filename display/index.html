@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gesture display</title>
+  <link rel="stylesheet" href="../shared/base.css" />
+  <link rel="stylesheet" href="display.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="side stack">
+      <section class="panel stack" id="pairing">
+        <h1>Gesture display</h1>
+        <div class="row">
+          <span id="relayPill" class="pill" data-state="idle">Relay: —</span>
+          <span id="phonePill" class="pill" data-state="idle">Phone: —</span>
+        </div>
+        <div id="pairBox" class="stack">
+          <p class="small">Scan with the phone, or open <code>/phone</code> and type the room code.</p>
+          <div id="qr" class="qr" aria-label="QR code for the phone page"></div>
+          <p class="room">Room code: <strong id="roomCode">—</strong></p>
+          <div class="row">
+            <button id="copyLinkBtn">Copy phone link</button>
+            <button id="newRoomBtn">New room code</button>
+          </div>
+        </div>
+        <button id="togglePairBtn" class="quiet small" hidden>Show pairing</button>
+      </section>
+
+      <section class="panel stack">
+        <label for="profileSelect"><strong>Profile</strong></label>
+        <select id="profileSelect"></select>
+        <div id="mapping" class="small"></div>
+        <div class="row">
+          <button id="undoBtn">Undo</button>
+        </div>
+      </section>
+
+      <details class="panel">
+        <summary>Gesture log</summary>
+        <div class="stack" style="margin-top:.75rem">
+          <p id="logSummary" class="small"></p>
+          <ol id="logList" class="log" reversed></ol>
+          <div class="row">
+            <button id="logCsvBtn">Download log as CSV</button>
+            <button id="logClearBtn" class="quiet">Clear log</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary>Profiles file</summary>
+        <div class="stack" style="margin-top:.75rem">
+          <p class="small muted">Profiles map gesture names to actions. The default is <code>config/profiles.json</code>.</p>
+          <div class="row">
+            <button id="profilesImportBtn">Load profiles JSON</button>
+            <button id="profilesExportBtn">Download profiles JSON</button>
+            <button id="profilesResetBtn" class="quiet">Use the repository file</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary>Cloud save</summary>
+        <div id="cloudPanel" class="stack" style="margin-top:.75rem"></div>
+      </details>
+
+      <button id="endBtn">End session</button>
+    </aside>
+
+    <main id="stage" class="panel stage" aria-live="polite"></main>
+  </div>
+
+  <div id="overlay" class="overlay" hidden aria-live="assertive"></div>
+
+  <script type="module" src="display.js"></script>
+</body>
+</html>
