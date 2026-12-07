@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#2f6f4f" />
+  <title>Gesture phone</title>
+  <link rel="stylesheet" href="../shared/base.css" />
+  <link rel="stylesheet" href="phone.css" />
+</head>
+<body>
+  <div id="flash" aria-hidden="true"></div>
+
+  <header class="top">
+    <h1>Gesture phone</h1>
+    <div class="row">
+      <span id="relayPill" class="pill" data-state="idle">Not connected</span>
+      <span id="peerPill" class="pill" data-state="idle">Display: —</span>
+    </div>
+    <p class="small muted" id="sensorInfo">Sensors: not started</p>
+  </header>
+
+  <main class="stack">
+    <section id="joinPanel" class="panel stack">
+      <label for="roomInput"><strong>Room code</strong> (shown on the display page)</label>
+      <input id="roomInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="For example Ab3dEf7hJk" />
+      <button id="startBtn" class="primary big">Start</button>
+      <p class="small muted">Start asks for motion permission, keeps the screen on, and connects to the display page.</p>
+    </section>
+
+    <section id="mainPanel" class="stack" hidden>
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tabUse" aria-selected="true">Use</button>
+        <button role="tab" id="tabTrain" aria-selected="false">Train</button>
+      </div>
+
+      <div id="trainBar" class="panel stack" hidden>
+        <p class="small">Select a gesture. Then press and hold the area below, do the gesture, and release. Record <span id="targetCount">25</span> examples of each gesture.</p>
+        <div id="gestureButtons" class="gesture-grid"></div>
+      </div>
+
+      <div id="holdArea" class="hold" role="button" aria-label="Hold to gesture" tabindex="0">
+        <span id="holdLabel">Hold to gesture</span>
+        <span id="holdSub" class="small"></span>
+      </div>
+
+      <div id="lastResult" class="panel result" aria-live="polite">No gesture yet.</div>
+
+      <div id="debugPanel" class="panel stack" hidden>
+        <h2>Test buttons</h2>
+        <p class="small muted">These send a gesture without motion (for a test on a computer).</p>
+        <div id="debugButtons" class="row"></div>
+      </div>
+
+      <details class="panel" id="trainingDetails">
+        <summary>Training data</summary>
+        <div class="stack" style="margin-top:.75rem">
+          <p id="trainingSummary" class="small"></p>
+          <div class="row">
+            <button id="selfTestBtn">Self-test</button>
+            <button id="deleteLastBtn">Delete last example</button>
+          </div>
+          <pre id="selfTestOut" class="small" hidden></pre>
+          <div class="row">
+            <button id="exportBtn">Export JSON</button>
+            <button id="importBtn">Import JSON</button>
+            <button id="clearBtn" class="danger">Clear all examples</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary>Recognition settings</summary>
+        <div class="stack" style="margin-top:.75rem">
+          <label>Minimum confidence: <strong id="thresholdValue"></strong>
+            <input id="thresholdInput" type="range" min="0.3" max="0.95" step="0.05" />
+          </label>
+          <label>Cooldown after a gesture (ms)
+            <input id="cooldownInput" type="number" min="0" max="5000" step="50" />
+          </label>
+          <button id="resetSettingsBtn">Reset to the defaults</button>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary>Cloud save</summary>
+        <div id="cloudPanel" class="stack" style="margin-top:.75rem"></div>
+      </details>
+
+      <button id="endBtn" class="big">End session</button>
+    </section>
+  </main>
+
+  <script type="module" src="phone.js"></script>
+</body>
+</html>
