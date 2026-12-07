@@ -1,11 +1,14 @@
 // Browser storage. This is the main working copy of all data.
-// Google Drive is only the backup and the sync point.
+// The cloud (Supabase) is only the backup and the sync point.
 //
 // Every key starts with "gesture." so that it stays separate from the
 // to-do app, which uses the same origin.
 // Each value is stored with the time of its last change (updatedAt, ISO text).
 
 const PREFIX = "gesture.";
+
+/** Change time for built-in defaults (sample deck, repository profiles). Never a real change. */
+export const DEFAULT_TIME = "1970-01-01T00:00:00.000Z";
 
 function raw(key) {
   try {

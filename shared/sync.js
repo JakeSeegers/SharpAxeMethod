@@ -76,7 +76,8 @@ export async function loadDataset(cloud, ds) {
   const remote = await cloud.load(ds.file);
   if (!remote) return "none";
   const at = store.updatedAt(ds.key);
-  const hasLocal = store.load(ds.key) !== null && at;
+  // A built-in default (DEFAULT_TIME) is not a change of the user: load over it without a question.
+  const hasLocal = store.load(ds.key) !== null && at && at !== store.DEFAULT_TIME;
   if (hasLocal && same(at, remote.updatedAt)) return "unchanged";
   if (hasLocal) {
     const pick = await askWhich(ds, at, remote.updatedAt);
@@ -93,5 +94,5 @@ export async function loadDataset(cloud, ds) {
 /** True when the browser copy has changes that the cloud does not have. */
 export function hasUnsavedChanges(ds) {
   const at = store.updatedAt(ds.key);
-  return !!at && !same(at, lastSynced(ds));
+  return !!at && at !== store.DEFAULT_TIME && !same(at, lastSynced(ds));
 }

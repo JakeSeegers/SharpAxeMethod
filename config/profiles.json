@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "profiles": [
+    {
+      "id": "panels",
+      "label": "Panels",
+      "module": "panels",
+      "gestures": { "circle": "toggle", "flick_right": "next", "flick_left": "prev", "twist": "undo" },
+      "keys": { "Enter": "toggle", "ArrowRight": "next", "ArrowDown": "next", "ArrowLeft": "prev", "ArrowUp": "prev", "z": "undo" }
+    },
+    {
+      "id": "flashcards",
+      "label": "Flashcards",
+      "module": "flashcards",
+      "gestures": { "circle": "flip", "flick_right": "knew", "flick_left": "unknown", "twist": "back" },
+      "keys": { " ": "flip", "ArrowRight": "knew", "ArrowLeft": "unknown", "Backspace": "back", "z": "back" }
+    },
+    {
+      "id": "timer",
+      "label": "Timer",
+      "module": "timer",
+      "gestures": { "circle": "toggle", "flick_right": "add5", "flick_left": "reset", "twist": "undo" },
+      "keys": { " ": "toggle", "ArrowRight": "add5", "r": "reset", "z": "undo" }
+    }
+  ]
+}

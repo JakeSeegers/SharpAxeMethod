@@ -34,6 +34,7 @@ function saveTraining(t) {
 const recognizer = createRecognizer({ ...defaults.recognizer, preprocess: defaults.preprocess });
 function retrain() {
   recognizer.train(getTraining().examples);
+  $("#selfTestOut").hidden = true; // an old self-test result is no longer true
   renderTraining();
 }
 
