@@ -12,6 +12,7 @@
 // works only between tabs of one browser. The local relay is for development.
 
 import { CONFIG } from "./config.js";
+import { getSupabase, supabaseConfigured } from "./supabase.js";
 
 export const GESTURE_NAMES = ["circle", "flick_right", "flick_left", "twist"];
 const NAME_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
@@ -56,7 +57,7 @@ export function cleanEvent(e) {
 }
 
 export function relayKind() {
-  return CONFIG.supabaseUrl && CONFIG.supabasePublishableKey ? "supabase" : "local";
+  return supabaseConfigured() ? "supabase" : "local";
 }
 
 /**
@@ -84,17 +85,13 @@ export async function connectRelay(p) {
 
 async function connectSupabase({ room, role }, h) {
   h.onStatus("connecting");
-  let createClient;
+  let client;
   try {
-    ({ createClient } = await import(CONFIG.supabaseModuleUrl));
+    client = await getSupabase();
   } catch (e) {
-    h.onStatus("error", "Could not load the Supabase library. Examine the network connection.");
+    h.onStatus("error", e.message);
     throw e;
   }
-  const client = createClient(CONFIG.supabaseUrl, CONFIG.supabasePublishableKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    realtime: { params: { eventsPerSecond: 20 } },
-  });
   const me = role + "-" + makeRoomCode(6);
   const channel = client.channel("gesture-room-" + room, {
     config: { broadcast: { self: false, ack: false }, presence: { key: me } },
