@@ -78,6 +78,14 @@ const SHAPES = {
       [0, -0.15 * A.gyro * pulse, A.gyro * 1.6 * pulse],
     ];
   },
+  // A custom gesture: a zigzag (yaw left-right-left-right, two full cycles).
+  zigzag: (p, A) => {
+    const w = 4 * Math.PI * p;
+    return [
+      [A.acc * Math.sin(w), 0.2 * A.acc * Math.cos(w), 0],
+      [0, 0, -A.gyro * 1.2 * Math.sin(w)],
+    ];
+  },
   // Roll the wrist and back: rotation around the long axis of the phone (gy).
   twist: (p, A) => {
     const roll = Math.sin(2 * Math.PI * p);
@@ -128,7 +136,7 @@ export function makeExample(rand, gesture) {
     const n = Math.round((durationMs / 1000) * hz);
     return record(rand, randomMotion(rand, n), durationMs, hz);
   }
-  const durationMs = gesture === "circle" ? 700 + rand() * 600 : 250 + rand() * 250;
+  const durationMs = gesture === "circle" || gesture === "zigzag" ? 700 + rand() * 600 : 250 + rand() * 250;
   const n = Math.max(8, Math.round((durationMs / 1000) * hz));
   const A = { acc: 6 + rand() * 6, gyro: 200 + rand() * 200 };
   const m = tiltMatrix(rand, 15);

@@ -3,7 +3,7 @@
 // Every input source (the phone page now; a watch or a webcam later) sends the
 // same event format through this module:
 //
-//   { gesture: "circle", confidence: 0.91, time: 1733580000000, source: "phone" }
+//   { gesture: "circle", confidence: 0.91, time: 1733580000000, source: "phone", label?: "Circle" }
 //
 // Only gesture events go through the relay. Raw sensor data never does.
 //
@@ -14,7 +14,14 @@
 import { CONFIG } from "./config.js";
 import { getSupabase, supabaseConfigured } from "./supabase.js";
 
-export const GESTURE_NAMES = ["circle", "flick_right", "flick_left", "twist"];
+/** The built-in gestures. On the phone you can rename them, delete them, and add your own. */
+export const DEFAULT_GESTURES = [
+  { id: "circle", label: "Circle" },
+  { id: "flick_right", label: "Flick right" },
+  { id: "flick_left", label: "Flick left" },
+  { id: "twist", label: "Twist" },
+];
+export const GESTURE_NAMES = DEFAULT_GESTURES.map((g) => g.id);
 const NAME_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 const ROOM_PATTERN = /^[A-Za-z0-9]{8,32}$/;
 
@@ -53,6 +60,8 @@ export function cleanEvent(e) {
     confidence,
     time: Number.isFinite(time) ? time : Date.now(),
     source: typeof e.source === "string" && NAME_PATTERN.test(e.source) ? e.source : "unknown",
+    // Optional readable name, for custom gestures (plain text, at most 40 characters).
+    label: typeof e.label === "string" ? e.label.replace(/[\u0000-\u001f]/g, "").slice(0, 40) : undefined,
   };
 }
 
@@ -68,7 +77,9 @@ export function relayKind() {
  * @param {(e: object) => void} [p.onGesture]
  * @param {(status: string, detail?: string) => void} [p.onStatus]  connecting | connected | error | closed
  * @param {(roles: string[]) => void} [p.onPeers]  roles of the OTHER pages in the room
- * @returns {Promise<{ kind: string, send(e: object): Promise<boolean>, close(): void }>}
+ * @returns {Promise<{ kind: string, send(e: object): Promise<boolean>, broadcast(event: string, payload: any): Promise<boolean>, close(): void }>}
+ *   send() sends a gesture event. broadcast() sends any other message to the room
+ *   (for clients outside these pages; the gesture pages ignore it).
  */
 export async function connectRelay(p) {
   if (!isValidRoom(p.room)) throw new Error("Room code is not valid");
@@ -134,6 +145,14 @@ async function connectSupabase({ room, role }, h) {
         return false;
       }
     },
+    async broadcast(event, payload) {
+      if (event === "gesture" || !/^[a-z][a-z0-9_-]{0,31}$/i.test(event)) return false;
+      try {
+        return (await channel.send({ type: "broadcast", event, payload })) === "ok";
+      } catch {
+        return false;
+      }
+    },
     close() {
       client.removeChannel(channel);
     },
@@ -179,6 +198,11 @@ function connectLocal({ room, role }, h) {
     kind: "local",
     async send(e) {
       bc.postMessage({ type: "gesture", from: me, payload: e });
+      return true;
+    },
+    async broadcast(event, payload) {
+      if (event === "gesture") return false;
+      bc.postMessage({ type: "message", event, from: me, payload });
       return true;
     },
     close() {

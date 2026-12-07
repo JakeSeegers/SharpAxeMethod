@@ -35,8 +35,16 @@
       </div>
 
       <div id="trainBar" class="panel stack" hidden>
-        <p class="small">Select a gesture. Then press and hold the area below, do the gesture, and release. Record <span id="targetCount">25</span> examples of each gesture.</p>
+        <p class="small">Select a gesture, or add your own. Then press and hold the area below, do the gesture, and release. Record <span id="targetCount">25</span> examples of each gesture.</p>
         <div id="gestureButtons" class="gesture-grid"></div>
+        <p id="similarWarn" class="small warn-text" hidden></p>
+        <div class="row">
+          <button id="addGestureBtn">Add gesture</button>
+          <span id="gestureTools" class="row">
+            <button id="renameGestureBtn" class="quiet">Rename</button>
+            <button id="deleteGestureBtn" class="quiet danger">Delete gesture</button>
+          </span>
+        </div>
       </div>
 
       <div id="holdArea" class="hold" role="button" aria-label="Hold to gesture" tabindex="0">

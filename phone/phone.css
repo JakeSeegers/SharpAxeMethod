@@ -34,3 +34,4 @@ pre { white-space: pre-wrap; margin: 0; }
 #flash.on { animation: flash .35s ease-out; }
 @keyframes flash { from { opacity: .45; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #flash.on { animation-duration: .6s; } }
+.warn-text { color: var(--warn); font-weight: 600; }

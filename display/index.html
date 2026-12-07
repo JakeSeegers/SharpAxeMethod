@@ -31,9 +31,17 @@
       <section class="panel stack">
         <label for="profileSelect"><strong>Profile</strong></label>
         <select id="profileSelect"></select>
+        <div class="row small">
+          <button id="newProfileBtn" class="quiet small">New</button>
+          <button id="duplicateProfileBtn" class="quiet small">Duplicate</button>
+          <button id="renameProfileBtn" class="quiet small">Rename</button>
+          <button id="deleteProfileBtn" class="quiet small">Delete</button>
+        </div>
+        <p class="small"><strong>Gesture map</strong></p>
         <div id="mapping" class="small"></div>
         <div class="row">
           <button id="undoBtn">Undo</button>
+          <button id="addKeyBtn" class="quiet small">Add a key</button>
         </div>
       </section>
 
@@ -53,11 +61,21 @@
         <summary>Profiles file</summary>
         <div class="stack" style="margin-top:.75rem">
           <p class="small muted">Profiles map gesture names to actions. The default is <code>config/profiles.json</code>.</p>
+          <p class="small muted">CAUTION: Load profiles only from files that you trust. A webhook action can send your secrets to its URL.</p>
           <div class="row">
             <button id="profilesImportBtn">Load profiles JSON</button>
             <button id="profilesExportBtn">Download profiles JSON</button>
             <button id="profilesResetBtn" class="quiet">Use the repository file</button>
           </div>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary>Secrets</summary>
+        <div class="stack" style="margin-top:.75rem">
+          <p class="small muted">Keys for webhooks, for example an IFTTT key. Use them in an action as <code>{{secret.NAME}}</code>. Secrets stay in this browser only. They are not in the repository, the profiles, or the cloud save.</p>
+          <ul id="secretList" class="stack secret-list"></ul>
+          <button id="addSecretBtn">Add a secret</button>
         </div>
       </details>
 
@@ -69,10 +87,14 @@
       <button id="endBtn">End session</button>
     </aside>
 
-    <main id="stage" class="panel stage" aria-live="polite"></main>
+    <main class="stack">
+      <div id="counters" class="counters panel" hidden aria-live="polite"></div>
+      <div id="stage" class="panel stage" aria-live="polite"></div>
+    </main>
   </div>
 
   <div id="overlay" class="overlay" hidden aria-live="assertive"></div>
+  <div id="message" class="message" hidden aria-live="assertive" title="Click to close"></div>
 
   <script type="module" src="display.js"></script>
 </body>

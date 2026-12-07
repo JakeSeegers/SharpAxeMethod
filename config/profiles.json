@@ -5,22 +5,100 @@
       "id": "panels",
       "label": "Panels",
       "module": "panels",
-      "gestures": { "circle": "toggle", "flick_right": "next", "flick_left": "prev", "twist": "undo" },
-      "keys": { "Enter": "toggle", "ArrowRight": "next", "ArrowDown": "next", "ArrowLeft": "prev", "ArrowUp": "prev", "z": "undo" }
+      "gestures": {
+        "circle": "toggle",
+        "flick_right": "next",
+        "flick_left": "prev",
+        "twist": "undo"
+      },
+      "keys": {
+        "Enter": "toggle",
+        "ArrowRight": "next",
+        "ArrowDown": "next",
+        "ArrowLeft": "prev",
+        "ArrowUp": "prev",
+        "z": "undo"
+      }
     },
     {
       "id": "flashcards",
       "label": "Flashcards",
       "module": "flashcards",
-      "gestures": { "circle": "flip", "flick_right": "knew", "flick_left": "unknown", "twist": "back" },
-      "keys": { " ": "flip", "ArrowRight": "knew", "ArrowLeft": "unknown", "Backspace": "back", "z": "back" }
+      "gestures": {
+        "circle": "flip",
+        "flick_right": "knew",
+        "flick_left": "unknown",
+        "twist": "back"
+      },
+      "keys": {
+        " ": "flip",
+        "ArrowRight": "knew",
+        "ArrowLeft": "unknown",
+        "Backspace": "back",
+        "z": "back"
+      }
     },
     {
       "id": "timer",
       "label": "Timer",
       "module": "timer",
-      "gestures": { "circle": "toggle", "flick_right": "add5", "flick_left": "reset", "twist": "undo" },
-      "keys": { " ": "toggle", "ArrowRight": "add5", "r": "reset", "z": "undo" }
+      "gestures": {
+        "circle": "toggle",
+        "flick_right": "add5",
+        "flick_left": "reset",
+        "twist": "undo"
+      },
+      "keys": {
+        " ": "toggle",
+        "ArrowRight": "add5",
+        "r": "reset",
+        "z": "undo"
+      }
+    },
+    {
+      "id": "movement",
+      "label": "Movement break (example)",
+      "module": "custom",
+      "gestures": {
+        "circle": {
+          "type": "counter",
+          "name": "reps",
+          "op": "add",
+          "amount": 1
+        },
+        "flick_right": [
+          {
+            "type": "speak",
+            "text": "Next set"
+          },
+          {
+            "type": "counter",
+            "name": "sets",
+            "op": "add",
+            "amount": 1
+          },
+          {
+            "type": "counter",
+            "name": "reps",
+            "op": "reset"
+          }
+        ],
+        "flick_left": {
+          "type": "message",
+          "text": "Reps: {{counter.reps}}, sets: {{counter.sets}}",
+          "seconds": 4
+        },
+        "twist": "undo"
+      },
+      "keys": {
+        "r": {
+          "type": "counter",
+          "name": "reps",
+          "op": "add",
+          "amount": 1
+        },
+        "z": "undo"
+      }
     }
   ]
 }

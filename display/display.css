@@ -40,3 +40,31 @@ kbd { font-family: ui-monospace, monospace; font-size: .8em; border: 1px solid v
 .overlay { position: fixed; top: 1.5rem; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: .8rem 1.6rem; border-radius: 999px; font-size: 1.3rem; font-weight: 700; z-index: 30; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
 .overlay .conf { font-weight: 400; opacity: .8; margin-left: .6rem; }
 .overlay.none { background: var(--warn); color: #000; }
+
+/* Gesture map */
+.mapping-table td:last-child { text-align: right; width: 1%; white-space: nowrap; }
+.mapping-table tr.unmapped td:first-child { font-style: italic; }
+
+/* Counters */
+.counters { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; padding: .6rem 1rem; }
+.counter { display: flex; flex-direction: column; align-items: center; min-width: 4rem; }
+.counter strong { font-size: 1.8rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+
+/* Message action */
+.message { position: fixed; inset: auto 0 18% 0; margin: 0 auto; width: fit-content; max-width: min(90vw, 50rem); background: var(--panel); color: var(--ink); border: 2px solid var(--accent); border-radius: 16px; padding: 1.2rem 2rem; font-size: clamp(1.4rem, 3vw, 2.4rem); font-weight: 600; text-align: center; white-space: pre-wrap; z-index: 35; box-shadow: 0 8px 32px rgb(0 0 0 / .25); cursor: pointer; }
+
+/* Custom profile */
+.custom-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .75rem; }
+.custom-button { display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; padding: 1rem; text-align: left; }
+.custom-button strong { font-size: 1.15rem; }
+
+/* Secrets */
+.secret-list { list-style: none; padding: 0; margin: 0; }
+
+/* Action editor */
+.action-editor { width: min(94vw, 34rem); }
+.action-editor textarea, .action-editor input[type="text"], .action-editor input[type="number"], .action-editor select { width: 100%; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: .45rem .6rem; }
+.action-editor .field { gap: .2rem; margin-bottom: .4rem; }
+.action-editor .mono, .action-editor textarea { font-family: ui-monospace, monospace; font-size: .85rem; }
+.action-editor .steps { margin: 0; padding-left: 1.4rem; }
+.action-editor .steps li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }

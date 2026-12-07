@@ -4,12 +4,12 @@
 import { createCapture, requestMotionPermission, keepScreenAwake } from "./capture.js";
 import { feedback, unlockAudio, vibrationSupported } from "./feedback.js";
 import { createRecognizer } from "../recognition/recognizer.js";
-import { connectRelay, isValidRoom, GESTURE_NAMES, relayKind } from "../shared/relay.js";
+import { connectRelay, isValidRoom, DEFAULT_GESTURES, relayKind } from "../shared/relay.js";
+import { gestureId, labelFromId } from "../shared/names.js";
 import * as store from "../shared/store.js";
 import { $, el, toast, setPill, choose, download, pickFile } from "../shared/ui.js";
 import { mountCloudPanel } from "../shared/cloud-ui.js";
 
-const LABELS = { circle: "Circle", flick_right: "Flick right", flick_left: "Flick left", twist: "Twist" };
 const params = new URLSearchParams(location.search);
 
 // ---------- configuration and saved data ----------
@@ -23,6 +23,21 @@ function getSettings() {
 function getTraining() {
   const t = store.load("training");
   return t && Array.isArray(t.examples) ? t : { format: "gesture-training", version: 1, examples: [] };
+}
+
+/**
+ * The gesture list: the training data keeps it ("gestures"), so that export,
+ * import and cloud save move it with the examples. A gesture that has examples
+ * but is not in the list (for example from an older file) is added.
+ */
+function getGestures(t = getTraining()) {
+  const list = Array.isArray(t.gestures) && t.gestures.length ? [...t.gestures] : DEFAULT_GESTURES.map((g) => ({ ...g }));
+  for (const e of t.examples) if (!list.some((g) => g.id === e.gesture)) list.push({ id: e.gesture, label: labelFromId(e.gesture) });
+  return list;
+}
+
+function label(id) {
+  return getGestures().find((g) => g.id === id)?.label || labelFromId(id);
 }
 
 function saveTraining(t) {
@@ -44,7 +59,8 @@ const capture = createCapture({ onRate: renderSensorInfo });
 let relay = null;
 let wake = null;
 let mode = "use"; // "use" | "train"
-let trainGesture = GESTURE_NAMES[0];
+let trainGesture = getGestures()[0]?.id ?? null;
+const recent = {}; // gesture id -> last results of new examples (true = recognized as itself)
 let cooldownUntil = 0;
 let pressed = false;
 
@@ -136,38 +152,94 @@ function setMode(m) {
   $("#tabTrain").setAttribute("aria-selected", m === "train");
   $("#trainBar").hidden = m !== "train";
   $("#holdArea").classList.toggle("training", m === "train");
-  $("#holdLabel").textContent = m === "train" ? `Hold to record: ${LABELS[trainGesture]}` : "Hold to gesture";
+  $("#holdLabel").textContent = m === "train" ? (trainGesture ? `Hold to record: ${label(trainGesture)}` : "Add a gesture first") : "Hold to gesture";
 }
 $("#tabUse").addEventListener("click", () => setMode("use"));
 $("#tabTrain").addEventListener("click", () => setMode("train"));
 
-const gestureButtons = {};
-for (const g of GESTURE_NAMES) {
-  const count = el("span", { class: "count" }, "0");
-  const b = el("button", { "aria-pressed": g === trainGesture, onclick: () => {
-    trainGesture = g;
-    for (const [k, btn] of Object.entries(gestureButtons)) btn.setAttribute("aria-pressed", k === g);
-    setMode("train");
-  } }, LABELS[g], count);
-  gestureButtons[g] = b;
-  b._count = count;
-  $("#gestureButtons").append(b);
-}
 $("#targetCount").textContent = defaults.training.targetPerGesture;
 
+function selectGesture(id) {
+  trainGesture = id;
+  renderTraining();
+  setMode("train");
+}
+
 function renderTraining() {
-  const ex = getTraining().examples;
+  const t = getTraining();
+  const gestures = getGestures(t);
+  if (!gestures.some((g) => g.id === trainGesture)) trainGesture = gestures[0]?.id ?? null;
   const target = defaults.training.targetPerGesture;
-  const counts = Object.fromEntries(GESTURE_NAMES.map((g) => [g, ex.filter((e) => e.gesture === g).length]));
-  for (const g of GESTURE_NAMES) {
-    gestureButtons[g]._count.textContent = `${counts[g]}/${target}`;
-    gestureButtons[g]._count.classList.toggle("done", counts[g] >= target);
-  }
+  const counts = Object.fromEntries(gestures.map((g) => [g.id, t.examples.filter((e) => e.gesture === g.id).length]));
+  $("#gestureButtons").replaceChildren(
+    ...gestures.map((g) =>
+      el("button", { "aria-pressed": g.id === trainGesture, onclick: () => selectGesture(g.id) },
+        g.label, el("span", { class: "count" + (counts[g.id] >= target ? " done" : "") }, `${counts[g.id]}/${target}`)))
+  );
+  $("#gestureTools").hidden = !trainGesture;
+  // Warning: new examples of this gesture are often recognized as another gesture.
+  const r = recent[trainGesture] || [];
+  const confused = r.filter((x) => x !== true);
+  if (r.length >= 5 && confused.length / r.length >= 0.3) {
+    const other = mostCommon(confused);
+    $("#similarWarn").textContent = `${label(trainGesture)} is often recognized as ${label(other)} (${confused.length} of the last ${r.length} examples). Make the two movements more different, or record more examples of both.`;
+    $("#similarWarn").hidden = false;
+  } else $("#similarWarn").hidden = true;
   const at = store.updatedAt("training");
   $("#trainingSummary").textContent =
-    `${ex.length} examples: ` + GESTURE_NAMES.map((g) => `${LABELS[g]} ${counts[g]}`).join(", ") +
+    `${t.examples.length} examples: ` + gestures.map((g) => `${g.label} ${counts[g.id]}`).join(", ") +
     (at ? `. Last change: ${new Date(at).toLocaleString()}.` : ".");
+  if (mode === "train") $("#holdLabel").textContent = trainGesture ? `Hold to record: ${label(trainGesture)}` : "Add a gesture first";
+  renderDebugButtons();
 }
+
+function mostCommon(list) {
+  const n = {};
+  for (const x of list) n[x] = (n[x] || 0) + 1;
+  return Object.entries(n).sort((a, b) => b[1] - a[1])[0][0];
+}
+
+$("#addGestureBtn").addEventListener("click", () => {
+  const name = prompt("Name of the new gesture (for example Zigzag):");
+  if (!name || !name.trim()) return;
+  const id = gestureId(name);
+  if (!id) return toast("Use letters or digits in the name.", "warn");
+  const t = getTraining();
+  const gestures = getGestures(t);
+  if (gestures.some((g) => g.id === id)) return toast(`A gesture with the id "${id}" already exists.`, "warn");
+  t.gestures = [...gestures, { id, label: name.trim().slice(0, 40) }];
+  trainGesture = id;
+  saveTraining(t);
+  setMode("train");
+  toast(`Added "${name.trim()}". Record ${defaults.training.targetPerGesture} examples. Then give it an action on the display page.`, "ok", 6000);
+});
+
+$("#renameGestureBtn").addEventListener("click", () => {
+  if (!trainGesture) return;
+  const name = prompt("New name:", label(trainGesture));
+  if (!name || !name.trim()) return;
+  const t = getTraining();
+  t.gestures = getGestures(t).map((g) => (g.id === trainGesture ? { ...g, label: name.trim().slice(0, 40) } : g));
+  saveTraining(t);
+  toast("Renamed. The id stays the same, so the display page keeps its action.", "ok", 5000);
+});
+
+$("#deleteGestureBtn").addEventListener("click", async () => {
+  if (!trainGesture) return;
+  const t = getTraining();
+  const n = t.examples.filter((e) => e.gesture === trainGesture).length;
+  const ok = await choose({
+    title: `Delete "${label(trainGesture)}"?`,
+    message: `This deletes the gesture and its ${n} examples from this phone.`,
+    choices: [{ label: "Delete", value: true }],
+  });
+  if (!ok) return;
+  t.gestures = getGestures(t).filter((g) => g.id !== trainGesture);
+  t.examples = t.examples.filter((e) => e.gesture !== trainGesture);
+  delete recent[trainGesture];
+  trainGesture = t.gestures[0]?.id ?? null;
+  saveTraining(t);
+});
 
 // ---------- the hold area ----------
 
@@ -225,7 +297,7 @@ async function recognize(samples) {
   const pct = Math.round(res.confidence * 100);
   if (!res.gesture || res.confidence < settings.minConfidence) {
     feedback("reject");
-    const why = res.reason ? REASONS[res.reason] || res.reason : `best match ${LABELS[res.gesture] || res.gesture} at ${pct}% (below ${Math.round(settings.minConfidence * 100)}%)`;
+    const why = res.reason ? REASONS[res.reason] || res.reason : `best match ${label(res.gesture)} at ${pct}% (below ${Math.round(settings.minConfidence * 100)}%)`;
     showResult(`No gesture: ${why}.`);
     return;
   }
@@ -236,26 +308,37 @@ async function recognize(samples) {
 }
 
 async function sendGesture(gesture, confidence) {
-  const event = { gesture, confidence: +confidence.toFixed(3), time: Date.now(), source: "phone" };
+  const event = { gesture, confidence: +confidence.toFixed(3), time: Date.now(), source: "phone", label: label(gesture) };
   const ok = relay ? await relay.send(event) : false;
   feedback(ok ? "ok" : "reject");
-  showResult(`<strong>${LABELS[gesture] || gesture}</strong> · ${Math.round(confidence * 100)}%` + (ok ? "" : "<br><span class='small'>Not sent: no relay connection.</span>"));
+  showResult(`<strong>${escapeHtml(label(gesture))}</strong> · ${Math.round(confidence * 100)}%` + (ok ? "" : "<br><span class='small'>Not sent: no relay connection.</span>"));
 }
 
 function recordExample(samples) {
-  const res = recognizer.classify(samples); // only to use the same rejection rules
+  if (!trainGesture) return toast("Add a gesture first.", "warn");
+  // Classify before saving: the same rejection rules, and a check for similar gestures.
+  const res = recognizer.classify(samples);
   if (res.reason === "too_short" || res.reason === "no_motion" || res.reason === "too_long") {
     feedback("reject");
     showResult(`Example not saved: ${REASONS[res.reason]}.`);
     return;
   }
   const t = getTraining();
+  if (!Array.isArray(t.gestures)) t.gestures = getGestures(t);
+  const have = t.examples.filter((e) => e.gesture === trainGesture).length;
+  let note = "";
+  if (have >= 5 && res.gesture) {
+    const ok = res.gesture === trainGesture;
+    (recent[trainGesture] ||= []).push(ok ? true : res.gesture);
+    if (recent[trainGesture].length > 10) recent[trainGesture].shift();
+    if (!ok) note = `<br><span class="small">This example looked more like ${escapeHtml(label(res.gesture))}.</span>`;
+  }
   const t0 = samples[0].t;
   t.examples.push({ gesture: trainGesture, time: new Date().toISOString(), samples: samples.map((s) => ({ ...s, t: +(s.t - t0).toFixed(1) })) });
   saveTraining(t);
   feedback("ok");
   const n = t.examples.filter((e) => e.gesture === trainGesture).length;
-  showResult(`Saved example ${n} of <strong>${LABELS[trainGesture]}</strong>.`);
+  showResult(`Saved example ${n} of <strong>${escapeHtml(label(trainGesture))}</strong>.` + note);
 }
 
 // ---------- training data tools ----------
@@ -265,7 +348,7 @@ $("#deleteLastBtn").addEventListener("click", () => {
   if (!t.examples.length) return toast("There are no examples.", "info");
   const last = t.examples.pop();
   saveTraining(t);
-  toast(`Deleted the last example (${LABELS[last.gesture] || last.gesture}).`, "ok");
+  toast(`Deleted the last example (${label(last.gesture)}).`, "ok");
 });
 
 $("#selfTestBtn").addEventListener("click", () => {
@@ -278,8 +361,8 @@ $("#selfTestBtn").addEventListener("click", () => {
   }
   const lines = [`Each example compared to all the others: ${st.correct}/${st.total} correct (${Math.round(st.accuracy * 100)}%).`];
   for (const [g, row] of Object.entries(st.confusion)) {
-    const wrong = Object.entries(row).filter(([k]) => k !== g).map(([k, v]) => `${v}× as ${LABELS[k] || k}`);
-    if (wrong.length) lines.push(`${LABELS[g] || g}: ${wrong.join(", ")}`);
+    const wrong = Object.entries(row).filter(([k]) => k !== g).map(([k, v]) => `${v}× as ${label(k)}`);
+    if (wrong.length) lines.push(`${label(g)}: ${wrong.join(", ")}`);
   }
   if (lines.length === 1) lines.push("No mistakes.");
   out.textContent = lines.join("\n");
@@ -312,7 +395,10 @@ $("#importBtn").addEventListener("click", async () => {
     if (!how) return;
   }
   const t = getTraining();
+  const mine = getGestures(t);
+  const theirs = getGestures({ gestures: data.gestures, examples: data.examples });
   t.examples = how === "add" ? [...t.examples, ...data.examples] : data.examples;
+  t.gestures = how === "add" ? [...mine, ...theirs.filter((g) => !mine.some((m) => m.id === g.id))] : theirs;
   saveTraining(t);
   toast(`Imported ${data.examples.length} examples.`, "ok");
 });
@@ -320,11 +406,11 @@ $("#importBtn").addEventListener("click", async () => {
 $("#clearBtn").addEventListener("click", async () => {
   const ok = await choose({
     title: "Clear all examples?",
-    message: "This deletes every training example in this browser. A cloud copy and exported files stay.",
+    message: "This deletes every training example in this browser. Your gesture list stays. A cloud copy and exported files stay.",
     choices: [{ label: "Clear all", value: true }],
   });
   if (!ok) return;
-  saveTraining({ format: "gesture-training", version: 1, examples: [] });
+  saveTraining({ format: "gesture-training", version: 1, gestures: getGestures(), examples: [] });
   toast("All examples cleared.", "ok");
 });
 
@@ -376,11 +462,14 @@ const cloudUi = mountCloudPanel($("#cloudPanel"), [
 
 // ---------- test buttons (?debug=1) ----------
 
-if (params.has("debug")) {
+function renderDebugButtons() {
+  if (!params.has("debug")) return;
   $("#debugPanel").hidden = false;
-  for (const g of GESTURE_NAMES) {
-    $("#debugButtons").append(el("button", { onclick: () => sendGesture(g, 0.99) }, LABELS[g]));
-  }
+  $("#debugButtons").replaceChildren(...getGestures().map((g) => el("button", { onclick: () => sendGesture(g.id, 0.99) }, g.label)));
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
 // ---------- first render ----------
