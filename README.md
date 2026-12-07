@@ -11,7 +11,7 @@ Site: `https://jakeseegers.github.io/SharpAxeMethod/`
 
 1. The **display page** (`/display/`) opens on the PC. It shows a room code and a QR code.
 2. The **phone page** (`/phone/`) reads the accelerometer and the gyroscope. While you hold the large area on the screen, it records one gesture. When you release, it recognizes the gesture on the phone.
-3. The phone sends only the gesture name through **Supabase Realtime Broadcast**, for example `{ "gesture": "circle", "confidence": 0.91, "time": 1733580000000, "source": "phone" }`. It never sends raw sensor data.
+3. The phone sends only the gesture name through **Supabase Realtime Broadcast**, for example `{ "gesture": "circle", "confidence": 0.91, "time": 1733580000000, "source": "phone", "label": "Circle" }`. It never sends raw sensor data.
 4. The display page does the action of the active profile, for example "open the panel".
 
 The PC needs only a web browser. Mouse and keyboard continue to work at the same time as gestures.
@@ -22,6 +22,8 @@ The PC needs only a web browser. Mouse and keyboard continue to work at the same
 | Flick right | Next section | Knew it | +5 minutes |
 | Flick left | Previous section | Did not know it | Reset |
 | Twist (roll the wrist) | Undo | Back (undo) | Undo |
+
+These are the defaults. You can add your own gestures on the phone. Any gesture can do any action: a profile action, a message, a counter, a webhook to another service, or a sequence of actions. See [Profiles and actions](#profiles-and-actions).
 
 ## Set up Supabase (one time)
 
@@ -125,7 +127,22 @@ Recommendations for good training data:
 - Release soon after the movement stops.
 - If the self-test confuses two gestures, record more examples of both. Make the two movements more different.
 
-The examples stay in the browser storage of the phone. **Export JSON** saves a backup file. **Import JSON** adds the examples from a file or replaces your examples with them.
+### Add your own gestures
+
+1. On the phone, select **Train**, then **Add gesture**.
+2. Type a name, for example "Zigzag". The page makes an id from it (`zigzag`). The display page uses the id.
+3. Record 20–30 examples.
+4. On the display page, do the gesture one time. It then shows in the **Gesture map**. Select **Edit** to give it an action.
+
+**Rename** changes only the name. The id stays the same, so the display page keeps the action. **Delete gesture** deletes the gesture and its examples.
+
+The phone tests each new example against your other gestures. If many new examples look like another gesture, it shows a warning. Then make the two movements more different, or record more examples of both. 6–8 clearly different gestures work well. Each additional gesture makes confusion more likely.
+
+The phone measures only its own movement and rotation. Use movements of the arm or the wrist, not of the fingers.
+
+### Training data files
+
+The examples and the gesture list stay in the browser storage of the phone. **Export JSON** saves a backup file. **Import JSON** adds the examples from a file or replaces your examples with them.
 
 ### Why DTW
 
@@ -146,36 +163,10 @@ The recognition code is in `recognition/` and has no browser code. To use a diff
 |---|---|
 | Default minimum confidence, cooldown, DTW settings | `config/recognition.json` |
 | Minimum confidence and cooldown on one phone | Phone page → **Recognition settings** |
-| Gesture → action maps and keyboard keys | `config/profiles.json` |
+| Gesture → action maps and keyboard keys | Display page → **Gesture map** → **Edit** (default: `config/profiles.json`) |
+| Gestures | Phone page → **Train** → **Add gesture** |
 | Panel sections | `content/panels.json` |
 | Sample flashcard deck | `decks/sample.json` |
-
-### Change the profiles
-
-A profile maps each gesture name to an action. The gesture names stay general (`circle`, `flick_right`, `flick_left`, `twist`). Only the profile knows the action.
-
-```json
-{
-  "id": "flashcards",
-  "label": "Flashcards",
-  "module": "flashcards",
-  "gestures": { "circle": "flip", "flick_right": "knew", "flick_left": "unknown", "twist": "back" },
-  "keys": { " ": "flip", "ArrowRight": "knew", "ArrowLeft": "unknown", "z": "back" }
-}
-```
-
-| Module | Actions |
-|---|---|
-| `panels` | `toggle`, `next`, `prev`, `undo` |
-| `flashcards` | `flip`, `knew`, `unknown`, `back` |
-| `timer` | `toggle`, `add5`, `reset`, `undo` |
-
-`keys` uses the names of [KeyboardEvent.key](https://developer.mozilla.org/docs/Web/API/KeyboardEvent/key), for example `"ArrowRight"`, `" "` (Space), `"Enter"`, `"z"`.
-
-You can change profiles in two ways:
-
-- Edit `config/profiles.json` and merge to `main`.
-- On the display page, open **Profiles file** and select **Load profiles JSON**. The page keeps this copy in the browser and in the cloud save. **Use the repository file** goes back to `config/profiles.json`.
 
 ### Flashcard decks
 
@@ -184,17 +175,140 @@ On the display page, select the **Flashcards** profile. Then select **Load deck 
 - JSON: `{ "name": "My deck", "cards": [ { "front": "Question", "back": "Answer" } ] }`
 - CSV: a header line `front,back`, then one card on each line. See `decks/sample.csv`.
 
+## Profiles and actions
+
+A profile maps each gesture to an action. The gesture names stay general (`circle`, `zigzag`, …). Only the profile knows the action. Select the active profile on the display page.
+
+### Change a profile on the display page
+
+1. In the **Gesture map**, select **Edit** next to a gesture. The action editor opens.
+2. Select an action. Fill in its settings.
+3. Optional: select the key field and press a key. That key then does the same action.
+4. Select **Save**.
+
+The map shows every gesture that the page knows. This includes custom gestures from the phone, after their first event. **Add a key** makes a key without a gesture.
+
+Below the profile list:
+
+- **New** makes a profile. A **Custom** profile has no built-in screen. It shows one button for each gesture, so that the mouse can also do each action.
+- **Duplicate**, **Rename**, and **Delete** change the active profile.
+
+Your profiles stay in the browser storage and in the cloud save. **Profiles file** downloads and loads them as JSON. **Use the repository file** goes back to `config/profiles.json`.
+
+### Action types
+
+Each profile type (module) has its own actions:
+
+| Module | Actions |
+|---|---|
+| `panels` | `toggle`, `next`, `prev` |
+| `flashcards` | `flip`, `knew`, `unknown`, `back` (undo) |
+| `timer` | `toggle`, `add5`, `reset` |
+| `custom` | none (use general actions) |
+
+These general actions work in every profile:
+
+| Type | What it does | Undo |
+|---|---|---|
+| `undo` | Undoes the last action that can be undone. | — |
+| `message` | Shows text in large letters for some seconds. | No |
+| `speak` | Speaks text (speech synthesis of the browser). | No |
+| `sound` | Plays a tone. | No |
+| `counter` | Adds to, subtracts from, sets, or resets a named counter. Counters show above the profile screen and save to the cloud. | Yes |
+| `profile` | Switches to a profile (`next`, `previous`, or a profile id). | No |
+| `webhook` | Sends a web request to a URL (IFTTT, Zapier, Make, n8n, a Supabase Edge Function, or any API). | No |
+| `open` | Opens a link in a tab. A gesture is not a click, so allow pop-ups for the site first. | No |
+| `app` | Sends a message on a `BroadcastChannel` to other pages of this site, for example a future version of the to-do app. | No |
+| `room` | Sends a message to the relay room. Other Supabase clients that join the room get it. | No |
+| `notify` | Shows a system notification. Allow notifications in the action editor first. | No |
+| `copy` | Copies text to the clipboard. | No |
+| `wait` | Waits some milliseconds (in a sequence). | No |
+| sequence | Several actions in order. Each step can be any action. | The steps that can be undone |
+
+### Placeholders
+
+Text settings (message text, URL, body, and more) can use these placeholders:
+
+| Placeholder | Value |
+|---|---|
+| `{{gesture}}` | Gesture id, for example `zigzag` |
+| `{{label}}` | Gesture name, for example `Zig zag` |
+| `{{confidence}}` | 0–1 |
+| `{{time}}` / `{{timestamp}}` | ISO time / milliseconds |
+| `{{profile}}` | Id of the active profile |
+| `{{source}}` | `phone`, `keyboard`, `mouse`, … |
+| `{{counter.NAME}}` | Value of a counter |
+| `{{secret.NAME}}` | A value from the **Secrets** panel |
+
+In a URL, the values are URL-encoded. In a JSON body, they are escaped for JSON strings.
+
+### Secrets
+
+Put API keys in the **Secrets** panel of the display page, not in an action. Use them as `{{secret.NAME}}`. Secrets stay in the browser storage of that PC only. They are not in the repository, in the profiles, or in the cloud save. On a new PC, add them again.
+
+CAUTION: Load profiles only from files that you trust. A webhook action can send your secrets to its URL.
+
+### Webhooks
+
+The browser lets a page read the answer of another site only if that site allows it (CORS). Many services do not.
+
+- If the service allows browsers, leave **no-cors** off. The page then reports an error answer.
+- If the service blocks browsers (for example IFTTT), select **no-cors**. The page sends the request but cannot read the answer or send extra headers.
+- For an API that needs a secret header, or that blocks no-cors requests, call a small Supabase Edge Function. Let the function call the API, and keep the key as a Supabase secret.
+
+Example: an IFTTT webhook. Add the secret `ifttt_key` first.
+
+```json
+{
+  "type": "webhook",
+  "method": "GET",
+  "url": "https://maker.ifttt.com/trigger/gesture/with/key/{{secret.ifttt_key}}?value1={{label}}&value2={{confidence}}",
+  "noCors": true
+}
+```
+
+Replace `gesture` in the URL with the event name of your IFTTT applet. The applet gets the values as `value1` and `value2`.
+
+### Profile JSON
+
+```json
+{
+  "id": "movement",
+  "label": "Movement break (example)",
+  "module": "custom",
+  "gestures": {
+    "circle": { "type": "counter", "name": "reps", "op": "add", "amount": 1 },
+    "flick_right": [
+      { "type": "speak", "text": "Next set" },
+      { "type": "counter", "name": "sets", "op": "add", "amount": 1 },
+      { "type": "counter", "name": "reps", "op": "reset" }
+    ],
+    "flick_left": { "type": "message", "text": "Reps: {{counter.reps}}, sets: {{counter.sets}}", "seconds": 4 },
+    "twist": "undo"
+  },
+  "keys": { "r": { "type": "counter", "name": "reps", "op": "add", "amount": 1 }, "z": "undo" }
+}
+```
+
+A gesture value can have one of three forms:
+- A name: a module action or a general action without settings, for example `"undo"`.
+- An object: a general action with settings.
+- A list: a sequence.
+
+`keys` uses the names of [KeyboardEvent.key](https://developer.mozilla.org/docs/Web/API/KeyboardEvent/key), for example `"ArrowRight"`, `" "` (Space), `"Enter"`, `"z"`. The **Advanced: edit as JSON** field in the action editor shows and accepts the same JSON.
+
 ## Cloud save
 
 Browser storage is the main working copy. The cloud is the backup and the sync point between devices. The pages work without the cloud.
 
 | Data | Page | Cloud file |
 |---|---|---|
-| Training examples | Phone | `training.json` |
+| Training examples and the gesture list | Phone | `training.json` |
 | Recognition settings | Phone | `settings.json` |
 | Gesture log | Display | `log.csv` |
 | Action profiles | Display | `profiles.json` |
 | Flashcard decks | Display | `decks.json` |
+| Counters | Display | `counters.json` |
 
 1. Open **Cloud save** on the page.
 2. The first time, type a new passphrase two times and select **Set passphrase**. On other devices, type the passphrase and select **Unlock**.
@@ -247,14 +361,15 @@ A watch (Garmin Connect IQ), a webcam with MediaPipe, or a medicine-ball tracker
 
 ```
 phone/          phone page: capture.js (sensors), feedback.js, phone.js
-display/        display page: display.js, log.js, actions/ (panels, flashcards, timer)
+display/        display page: display.js, log.js, actions/ (panels, flashcards, timer, custom)
+                custom-actions.js (action types, placeholders), action-runner.js, action-editor.js
 recognition/    preprocess.js, dtw.js, recognizer.js (no browser code)
-shared/         config.js, relay.js, cloud.js, sync.js, store.js, ui.js, csv.js
+shared/         config.js, relay.js, cloud.js, sync.js, store.js, ui.js, csv.js, names.js
 config/         recognition.json, profiles.json
 content/        panels.json
 decks/          sample.json, sample.csv
 supabase/       setup.sql
-tests/          recognition.test.js, fixtures/
+tests/          recognition.test.js, actions.test.js, fixtures/
 tools/          make-fixtures.mjs
 vendor/         qrcode.mjs (MIT), README.md
 ```
