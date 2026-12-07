@@ -6,19 +6,38 @@
 // or call handleGesture() directly from inside this page.
 
 import qrcode from "../vendor/qrcode.mjs";
-import { connectRelay, makeRoomCode, relayKind } from "../shared/relay.js";
+import { connectRelay, makeRoomCode, relayKind, DEFAULT_GESTURES } from "../shared/relay.js";
 import * as store from "../shared/store.js";
-import { $, el, toast, setPill, download, pickFile } from "../shared/ui.js";
+import { $, el, toast, setPill, download, pickFile, choose } from "../shared/ui.js";
 import { mountCloudPanel } from "../shared/cloud-ui.js";
 import { getLog, addEntry, markUndone, clearLog, logToCsv, csvToLog } from "./log.js";
+import { createRunner } from "./action-runner.js";
+import { openActionEditor, keyName } from "./action-editor.js";
+import { describeAction, labelFromId, gestureId } from "./custom-actions.js";
 
 const MODULES = {
   panels: () => import("./actions/panels.js"),
   flashcards: () => import("./actions/flashcards.js"),
   timer: () => import("./actions/timer.js"),
+  custom: () => import("./actions/custom.js"),
 };
-const GESTURE_LABELS = { circle: "Circle", flick_right: "Flick right", flick_left: "Flick left", twist: "Twist" };
-const label = (g) => GESTURE_LABELS[g] || g;
+const MODULE_LABELS = { panels: "Panels", flashcards: "Flashcards", timer: "Timer", custom: "Custom (no built-in screen)" };
+
+// ---------- gesture names ----------
+// Labels come from the phone (custom gestures), the built-in list, or the id.
+
+function knownGestures() {
+  const base = Object.fromEntries(DEFAULT_GESTURES.map((g) => [g.id, g.label]));
+  return { ...base, ...store.getSetting("knownGestures", {}) };
+}
+function rememberGesture(id, lbl) {
+  const known = store.getSetting("knownGestures", {});
+  const next = lbl || known[id] || labelFromId(id);
+  if (known[id] === next) return false;
+  store.setSetting("knownGestures", { ...known, [id]: next });
+  return true;
+}
+const label = (g) => knownGestures()[g] || labelFromId(g);
 
 // ---------- profiles ----------
 
@@ -26,10 +45,14 @@ const repoProfiles = await fetch("../config/profiles.json").then((r) => r.json()
 
 function validateProfiles(p) {
   if (!p || !Array.isArray(p.profiles) || !p.profiles.length) throw new Error("The file needs a non-empty \"profiles\" list.");
+  const ids = new Set();
   for (const pr of p.profiles) {
     if (!pr.id || !pr.label) throw new Error("Each profile needs an id and a label.");
+    if (ids.has(pr.id)) throw new Error(`Two profiles have the id "${pr.id}".`);
+    ids.add(pr.id);
     if (!MODULES[pr.module]) throw new Error(`Profile "${pr.id}": unknown module "${pr.module}". Use one of: ${Object.keys(MODULES).join(", ")}.`);
-    if (typeof pr.gestures !== "object") throw new Error(`Profile "${pr.id}" needs a "gestures" map.`);
+    if (!pr.gestures || typeof pr.gestures !== "object" || Array.isArray(pr.gestures)) throw new Error(`Profile "${pr.id}" needs a "gestures" map.`);
+    if (pr.keys !== undefined && (typeof pr.keys !== "object" || Array.isArray(pr.keys))) throw new Error(`Profile "${pr.id}": "keys" must be a map.`);
   }
   return p;
 }
@@ -40,6 +63,22 @@ function getProfiles() {
   } catch {
     return repoProfiles;
   }
+}
+
+function saveProfiles(p) {
+  store.save("profiles", validateProfiles(p));
+  cloudUi.refresh();
+}
+
+/** Change the active profile with a function, save, and show the result. */
+function updateProfile(fn) {
+  const all = structuredClone(getProfiles());
+  const pr = all.profiles.find((x) => x.id === profile.id);
+  fn(pr);
+  saveProfiles(all);
+  profile = pr;
+  renderMapping();
+  mod?.render?.();
 }
 
 let profile = null;
@@ -55,10 +94,29 @@ async function activateProfile(id) {
   const stage = $("#stage");
   stage.replaceChildren();
   const m = await MODULES[profile.module]();
-  mod = await m.create(stage, { toast, alarm, onDataChange: () => cloudUi.refresh() });
+  mod = await m.create(stage, {
+    toast,
+    alarm,
+    onDataChange: () => cloudUi.refresh(),
+    profile: () => profile,
+    label,
+    describe: (a) => describeAction(a, mod?.actions || {}),
+    runGesture: (g) => runAction(profile.gestures[g], "mouse", null, { gesture: g, label: label(g), source: "mouse" }),
+  });
   mod.run = (action, source) => runAction(action, source);
   renderProfilePicker();
   renderMapping();
+}
+
+async function switchProfile(to) {
+  const list = getProfiles().profiles;
+  const i = list.findIndex((p) => p.id === profile.id);
+  let target = to;
+  if (to === "next") target = list[(i + 1) % list.length].id;
+  else if (to === "previous") target = list[(i - 1 + list.length) % list.length].id;
+  if (!list.some((p) => p.id === target)) return toast(`There is no profile "${to}".`, "warn");
+  await activateProfile(target);
+  showOverlay(`Profile: ${profile.label}`, null);
 }
 
 function renderProfilePicker() {
@@ -68,37 +126,194 @@ function renderProfilePicker() {
 }
 $("#profileSelect").addEventListener("change", (e) => activateProfile(e.target.value));
 
-function actionLabel(name) {
-  if (name === "undo") return "Undo";
-  return mod?.actions[name]?.label || name;
+// Profile management
+
+function uniqueId(base, list) {
+  let id = gestureId(base) || "profile";
+  let n = 2;
+  while (list.some((p) => p.id === id)) id = `${gestureId(base) || "profile"}_${n++}`;
+  return id;
 }
 
+$("#newProfileBtn").addEventListener("click", async () => {
+  const module = await choose({
+    title: "New profile",
+    message: "What kind of profile? A custom profile has no built-in screen. Use general actions (messages, counters, webhooks, …) in it.",
+    choices: Object.entries(MODULE_LABELS).map(([value, lbl]) => ({ label: lbl, value, primary: value === "custom" })),
+  });
+  if (!module) return;
+  const name = prompt("Name of the new profile:", module === "custom" ? "My profile" : MODULE_LABELS[module]);
+  if (!name) return;
+  const all = structuredClone(getProfiles());
+  const id = uniqueId(name, all.profiles);
+  all.profiles.push({ id, label: name.trim(), module, gestures: {}, keys: {} });
+  saveProfiles(all);
+  await activateProfile(id);
+  toast(`Profile "${name}" made. Select Edit next to a gesture to give it an action.`, "ok", 5000);
+});
+
+$("#duplicateProfileBtn").addEventListener("click", async () => {
+  const name = prompt("Name of the copy:", profile.label + " (copy)");
+  if (!name) return;
+  const all = structuredClone(getProfiles());
+  const copy = { ...structuredClone(profile), id: uniqueId(name, all.profiles), label: name.trim() };
+  all.profiles.push(copy);
+  saveProfiles(all);
+  await activateProfile(copy.id);
+});
+
+$("#renameProfileBtn").addEventListener("click", () => {
+  const name = prompt("New name of the profile:", profile.label);
+  if (!name) return;
+  updateProfile((p) => (p.label = name.trim()));
+  renderProfilePicker();
+});
+
+$("#deleteProfileBtn").addEventListener("click", async () => {
+  const all = structuredClone(getProfiles());
+  if (all.profiles.length < 2) return toast("You cannot delete the last profile.", "warn");
+  const ok = await choose({ title: `Delete "${profile.label}"?`, message: "The profile and its gesture map are deleted.", choices: [{ label: "Delete", value: true }] });
+  if (!ok) return;
+  all.profiles = all.profiles.filter((p) => p.id !== profile.id);
+  saveProfiles(all);
+  await activateProfile(all.profiles[0].id);
+});
+
+// ---------- the mapping table ----------
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
 function renderMapping() {
-  const KEY_NAMES = { " ": "Space", ArrowRight: "→", ArrowLeft: "←", ArrowUp: "↑", ArrowDown: "↓", Backspace: "⌫" };
-  const keysFor = (a) => Object.entries(profile.keys || {}).filter(([, v]) => v === a).map(([k]) => KEY_NAMES[k] || k);
-  const rows = Object.entries(profile.gestures).map(([g, a]) =>
-    el("tr", {}, el("td", {}, label(g)), el("td", {}, actionLabel(a), " ", ...keysFor(a).map((k) => el("kbd", {}, k))))
-  );
+  const keys = profile.keys || {};
+  const keysFor = (a) => (a ? Object.entries(keys).filter(([, v]) => same(v, a)).map(([k]) => keyName(k)) : []);
+  // Gestures of this profile first, then other gestures that the page knows.
+  const ids = [...new Set([...Object.keys(profile.gestures), ...Object.keys(knownGestures())])];
+  const rows = ids.map((g) => {
+    const a = profile.gestures[g];
+    return el("tr", { class: a ? "" : "unmapped" },
+      el("td", {}, label(g)),
+      el("td", {}, a ? describeAction(a, mod?.actions || {}) : el("span", { class: "muted" }, "no action"), " ", ...keysFor(a).map((k) => el("kbd", {}, k))),
+      el("td", {}, el("button", { class: "quiet small", onclick: () => editGesture(g) }, "Edit")));
+  });
+  // Keys that have an action that no gesture has.
+  const gestureActions = Object.values(profile.gestures);
+  const keyOnly = Object.entries(keys).filter(([, a]) => !gestureActions.some((x) => same(x, a)));
+  for (const [k, a] of keyOnly) {
+    rows.push(el("tr", {},
+      el("td", {}, el("kbd", {}, keyName(k))),
+      el("td", {}, describeAction(a, mod?.actions || {})),
+      el("td", {}, el("button", { class: "quiet small", onclick: () => editKey(k) }, "Edit"))));
+  }
   $("#mapping").replaceChildren(el("table", { class: "mapping-table" }, el("tbody", {}, rows)));
 }
 
+async function editGesture(g) {
+  const old = profile.gestures[g] ?? null;
+  const oldKey = old ? Object.keys(profile.keys || {}).find((k) => same(profile.keys[k], old)) ?? null : null;
+  const r = await openActionEditor({ title: `${label(g)} (${g})`, action: old, key: oldKey, moduleActions: mod?.actions || {} });
+  if (!r) return;
+  updateProfile((p) => {
+    p.keys ||= {};
+    if (oldKey) delete p.keys[oldKey];
+    if (r.action === null) delete p.gestures[g];
+    else {
+      p.gestures[g] = r.action;
+      if (r.key) p.keys[r.key] = r.action;
+    }
+  });
+}
+
+async function editKey(k) {
+  const r = await openActionEditor({ title: `Key ${keyName(k)}`, action: profile.keys[k], key: k, moduleActions: mod?.actions || {} });
+  if (!r) return;
+  updateProfile((p) => {
+    delete p.keys[k];
+    if (r.action !== null && r.key) p.keys[r.key] = r.action;
+  });
+}
+
+$("#addKeyBtn").addEventListener("click", async () => {
+  const r = await openActionEditor({ title: "New keyboard key", action: null, key: null, moduleActions: mod?.actions || {} });
+  if (!r || r.action === null) return;
+  if (!r.key) return toast("Press a key in the key field first.", "warn");
+  updateProfile((p) => {
+    p.keys ||= {};
+    p.keys[r.key] = r.action;
+  });
+});
+
+// ---------- counters and secrets ----------
+
+const getCounters = () => store.load("counters", {});
+function setCounters(c) {
+  store.save("counters", c);
+  renderCounters();
+  cloudUi.refresh();
+}
+function renderCounters() {
+  const c = getCounters();
+  const entries = Object.entries(c);
+  $("#counters").hidden = entries.length === 0;
+  $("#counters").replaceChildren(
+    ...entries.map(([name, v]) => el("span", { class: "counter" }, el("span", { class: "small muted" }, name), el("strong", {}, String(v)))),
+    entries.length ? el("button", { class: "quiet small", onclick: () => {
+      if (confirm("Delete all counters?")) setCounters({});
+    } }, "Clear") : null
+  );
+}
+
+const getSecrets = () => store.load("secrets", {});
+function renderSecrets() {
+  const s = getSecrets();
+  $("#secretList").replaceChildren(
+    ...Object.keys(s).map((name) => el("li", { class: "row" },
+      el("code", {}, `{{secret.${name}}}`),
+      el("button", { class: "quiet small", onclick: () => {
+        const v = prompt(`New value for ${name}:`);
+        if (v === null) return;
+        store.save("secrets", { ...getSecrets(), [name]: v });
+        renderSecrets();
+      } }, "Change"),
+      el("button", { class: "quiet small", onclick: () => {
+        const next = { ...getSecrets() };
+        delete next[name];
+        store.save("secrets", next);
+        renderSecrets();
+      } }, "Delete")))
+  );
+}
+$("#addSecretBtn").addEventListener("click", () => {
+  const name = gestureId(prompt("Name of the secret (letters, digits, _), for example ifttt_key:") || "");
+  if (!name) return;
+  const value = prompt(`Value for ${name}:`);
+  if (value === null) return;
+  store.save("secrets", { ...getSecrets(), [name]: value });
+  renderSecrets();
+});
+
 // ---------- actions and undo ----------
 
-/**
- * Do one action of the active profile.
- * action: a name ("next") or an object ({ type: "select", index: 2 }).
- * Returns true if something happened.
- */
-function runAction(action, source, logId = null) {
-  const name = typeof action === "string" ? action : action.type;
-  const def = mod?.actions[name];
-  if (name === "undo" || def?.undo) return undo();
-  if (!def?.run) return false;
-  undoStack.push({ state: mod.getState(), logId, name });
-  if (undoStack.length > 100) undoStack.shift();
-  def.run(action);
-  mod.render();
-  return true;
+const runner = createRunner({
+  module: () => mod,
+  profile: () => profile,
+  switchProfile,
+  relay: () => relay,
+  counters: getCounters,
+  setCounters,
+  secrets: getSecrets,
+  message: showMessage,
+  toast,
+  undo: () => undo(),
+});
+
+/** Do one action (any profile form). logId links it to a log entry for undo. */
+async function runAction(action, source, logId = null, event = null) {
+  if (action === null || action === undefined) return;
+  const restore = await runner.run(action, event || { source });
+  if (restore) {
+    undoStack.push({ restore, logId });
+    if (undoStack.length > 100) undoStack.shift();
+  }
 }
 
 function undo() {
@@ -107,7 +322,7 @@ function undo() {
     toast("Nothing to undo.", "info", 1500);
     return false;
   }
-  mod.setState(last.state);
+  last.restore();
   if (last.logId) {
     markUndone(last.logId);
     renderLog();
@@ -121,12 +336,13 @@ $("#undoBtn").addEventListener("click", () => undo());
 // Keyboard: the keys of the active profile. Typing in a field is not affected.
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.querySelector("dialog[open]")) return;
   if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
   if (e.key === " " && e.target.closest?.("button")) return; // Space on a button clicks it
   const action = profile?.keys?.[e.key];
-  if (!action) return;
+  if (action === undefined) return;
   e.preventDefault();
-  runAction(action, "keyboard");
+  runAction(action, "keyboard", null, { source: "keyboard", gesture: "", label: keyName(e.key) });
 });
 
 // ---------- gesture events ----------
@@ -135,21 +351,34 @@ let overlayTimer = null;
 function showOverlay(text, conf, none = false) {
   const o = $("#overlay");
   o.className = "overlay" + (none ? " none" : "");
-  o.replaceChildren(text, conf !== null ? el("span", { class: "conf" }, Math.round(conf * 100) + "%") : "");
+  o.replaceChildren(text, conf !== null && conf !== undefined ? el("span", { class: "conf" }, Math.round(conf * 100) + "%") : "");
   o.hidden = false;
   clearTimeout(overlayTimer);
   overlayTimer = setTimeout(() => (o.hidden = true), 1000);
 }
 
+let messageTimer = null;
+function showMessage(text, seconds = 3) {
+  const m = $("#message");
+  m.textContent = text;
+  m.hidden = false;
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => (m.hidden = true), Math.min(600, Math.max(0.5, seconds)) * 1000);
+}
+$("#message").addEventListener("click", () => ($("#message").hidden = true));
+
 export function handleGesture(event) {
   if (!profile || !mod) return;
-  const action = profile.gestures[event.gesture] || "";
-  const logId = addEntry({ ...event, profile: profile.id, action });
+  if (rememberGesture(event.gesture, event.label)) renderMapping();
+  const ev = { ...event, label: label(event.gesture) };
+  const action = profile.gestures[event.gesture];
+  const text = action ? describeAction(action, mod.actions) : "";
+  const logId = addEntry({ ...event, profile: profile.id, action: text });
   if (!action) {
-    showOverlay(`${label(event.gesture)}: no action in ${profile.label}`, event.confidence, true);
+    showOverlay(`${ev.label}: no action in ${profile.label}. Select Edit in the gesture map.`, event.confidence, true);
   } else {
-    showOverlay(`${label(event.gesture)} → ${actionLabel(action)}`, event.confidence);
-    runAction(action, event.source, logId);
+    showOverlay(`${ev.label} → ${text}`, event.confidence);
+    runAction(action, event.source, logId, ev);
   }
   renderLog();
   cloudUi.refresh();
@@ -183,9 +412,8 @@ $("#profilesImportBtn").addEventListener("click", async () => {
   if (!f) return;
   try {
     const p = validateProfiles(JSON.parse(f.text));
-    store.save("profiles", p);
+    saveProfiles(p);
     await activateProfile(profile?.id);
-    cloudUi.refresh();
     toast(`Loaded ${p.profiles.length} profiles.`, "ok");
   } catch (e) {
     toast("Profiles not loaded: " + e.message, "error", 7000);
@@ -193,9 +421,14 @@ $("#profilesImportBtn").addEventListener("click", async () => {
 });
 $("#profilesExportBtn").addEventListener("click", () => download("profiles.json", JSON.stringify(getProfiles(), null, 2), "application/json"));
 $("#profilesResetBtn").addEventListener("click", async () => {
-  store.save("profiles", repoProfiles);
+  const ok = await choose({
+    title: "Use the repository profiles?",
+    message: "This replaces all your profiles in this browser with config/profiles.json. Download your profiles first to keep them.",
+    choices: [{ label: "Replace", value: true }],
+  });
+  if (!ok) return;
+  saveProfiles(repoProfiles);
   await activateProfile(profile?.id);
-  cloudUi.refresh();
   toast("Using config/profiles.json from the repository.", "ok");
 });
 
@@ -203,21 +436,7 @@ $("#profilesResetBtn").addEventListener("click", async () => {
 
 function alarm() {
   showOverlay("Time is up", null, true);
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    [0, 0.35, 0.7].forEach((t) => {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.frequency.value = 660;
-      g.gain.setValueAtTime(0.2, ctx.currentTime + t);
-      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.3);
-      o.connect(g).connect(ctx.destination);
-      o.start(ctx.currentTime + t);
-      o.stop(ctx.currentTime + t + 0.3);
-    });
-  } catch {
-    /* no sound */
-  }
+  runner.run({ type: "sound", frequency: 660, ms: 300, repeat: 3 });
 }
 
 // ---------- pairing and relay ----------
@@ -281,6 +500,7 @@ $("#copyLinkBtn").addEventListener("click", async () => {
 });
 
 // ---------- cloud save ----------
+// Secrets are never saved to the cloud.
 
 const cloudUi = mountCloudPanel($("#cloudPanel"), [
   {
@@ -307,6 +527,14 @@ const cloudUi = mountCloudPanel($("#cloudPanel"), [
     deserialize: (t) => JSON.parse(t),
     onLoaded: () => mod?.reload?.(),
   },
+  {
+    key: "counters",
+    file: "counters.json",
+    label: "Counters",
+    serialize: (d) => JSON.stringify(d),
+    deserialize: (t) => JSON.parse(t),
+    onLoaded: () => renderCounters(),
+  },
 ]);
 
 $("#endBtn").addEventListener("click", async () => {
@@ -319,4 +547,6 @@ $("#endBtn").addEventListener("click", async () => {
 if (!store.load("profiles")) store.save("profiles", repoProfiles, store.DEFAULT_TIME);
 await activateProfile(store.getSetting("activeProfile", "panels"));
 renderLog();
+renderCounters();
+renderSecrets();
 openRoom();

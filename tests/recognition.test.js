@@ -149,3 +149,20 @@ for (const { file, data } of fixtures) {
     assert.ok(triggered / negatives.length <= 0.1, `${triggered}/${negatives.length} random movements passed the threshold`);
   });
 }
+
+test("synthetic.json: a custom gesture does not make the built-in gestures worse", () => {
+  const data = fixtures.find((f) => f.file === "synthetic.json")?.data;
+  if (!data) return;
+  const builtIn = ["circle", "flick_right", "flick_left", "twist"];
+  const four = createRecognizer();
+  four.train(data.examples.filter((e) => builtIn.includes(e.gesture)));
+  const five = createRecognizer();
+  five.train(data.examples);
+  assert.ok(five.gestures.includes("zigzag"), "the fixture has the custom gesture");
+  const correct = (r, g) => r.selfTest().confusion[g]?.[g] ?? 0;
+  for (const g of builtIn) {
+    assert.ok(correct(five, g) >= correct(four, g) - 1, `${g}: ${correct(four, g)} correct with 4 gestures, ${correct(five, g)} with 5`);
+  }
+  assert.ok(five.selfTest().accuracy >= 0.9);
+});
+
