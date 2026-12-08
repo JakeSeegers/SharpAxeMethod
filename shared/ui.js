@@ -58,6 +58,32 @@ export function choose({ title, message, choices }) {
   });
 }
 
+/**
+ * Ask the user for a line of text in a dialog on the page. Use this and not
+ * window.prompt(): some phone browsers block prompt() or never show it.
+ * Resolves with the text, or null if the user cancels.
+ */
+export function askText({ title, message = "", value = "", placeholder = "", ok = "OK", secret = false }) {
+  return new Promise((resolve) => {
+    const dlg = el("dialog", { class: "dialog" });
+    const input = el("input", { type: secret ? "password" : "text", value, placeholder, autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
+    let result = null;
+    const form = el("form", { method: "dialog", class: "stack", onsubmit: (e) => { e.preventDefault(); result = input.value; dlg.close(); } },
+      el("h2", {}, title),
+      message ? el("p", {}, message) : null,
+      input,
+      el("div", { class: "dialog-buttons" },
+        el("button", { type: "submit", class: "primary" }, ok),
+        el("button", { type: "button", class: "quiet", onclick: () => dlg.close() }, "Cancel")));
+    dlg.append(form);
+    dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });
+    document.body.append(dlg);
+    dlg.showModal();
+    input.focus();
+    input.select();
+  });
+}
+
 /** Set a status pill: <span class="pill" data-state="..."> */
 export function setPill(node, state, text) {
   node.dataset.state = state;
