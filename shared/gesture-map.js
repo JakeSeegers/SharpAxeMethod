@@ -61,19 +61,55 @@ export function whereRuns(action, moduleActions = {}) {
   const n = normalizeAction(action, moduleActions);
   if (!n) return "";
   if (n.type === "zotero") return "zotero";
+  if (n.type === "phone") return "phone";
   if (n.type === "sharpaxe") return "home";
   if (n.type === "module" || n.type === "sequence" || n.type === "undo" || n.type === "profile") return "display";
   return "any";
 }
 
-/** The Zotero commands of the list, for the extension: gesture -> command id. */
-export function zoteroCommands(all = getActions()) {
+function commandsOf(type, all) {
   const out = {};
   for (const [g, a] of Object.entries(all)) {
     const n = normalizeAction(a, {});
-    if (n?.type === "zotero") out[g] = n.command;
+    if (n?.type === type) out[g] = n.command;
   }
   return out;
+}
+
+/** The Zotero commands of the list, for the extension: gesture -> command id. */
+export const zoteroCommands = (all = getActions()) => commandsOf("zotero", all);
+
+/** The phone's own commands of the list: gesture -> command id. */
+export const phoneCommands = (all = getActions()) => commandsOf("phone", all);
+
+/** Everything the other parts need about the list, for an "info" message. */
+export function listInfo(all = getActions()) {
+  return { commands: listForPhone(all), zotero: zoteroCommands(all), phone: phoneCommands(all), actions: all };
+}
+
+/**
+ * The first time the Zotero extension links, fill an empty list with useful choices.
+ * Returns true if it did.
+ */
+export function addDefaultsOnce() {
+  if (store.getSetting("gestureDefaultsAdded", false)) return false;
+  store.setSetting("gestureDefaultsAdded", true);
+  const all = getActions();
+  if (Object.keys(all).length) return false;
+  store.setSetting(KEY, {
+    circle: { type: "zotero", command: "save_zotero" },
+    flick_right: { type: "zotero", command: "read_later" },
+    flick_left: { type: "zotero", command: "open_shelf" },
+  });
+  window.dispatchEvent(new CustomEvent("gesture-map-changed"));
+  return true;
+}
+
+/** Remember the gesture names that a phone sent ({ commands: [{ gesture, label }] }). Returns true if new. */
+export function rememberPhoneGestures(info) {
+  let changed = false;
+  for (const c of info?.commands || []) changed = rememberGesture(c.gesture, c.label) || changed;
+  return changed;
 }
 
 /** The list for the phone: [{ gesture, label, action }] for gestures with an entry. */

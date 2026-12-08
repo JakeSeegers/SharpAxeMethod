@@ -47,7 +47,7 @@ export function openActionEditor(p) {
     const generalGroup = el("optgroup", { label: "General" });
     for (const [type, def] of Object.entries(ACTION_TYPES)) {
       if (type === "wait" && !p.inSequence) continue;
-      if ((type === "zotero" || type === "sharpaxe") && p.inSequence) continue; // done by another part: only as a gesture's own action
+      if ((type === "zotero" || type === "sharpaxe" || type === "phone") && p.inSequence) continue; // done by another part: only as a gesture's own action
       generalGroup.append(el("option", { value: type }, def.label));
     }
     const seqGroup = el("optgroup", { label: "More" });

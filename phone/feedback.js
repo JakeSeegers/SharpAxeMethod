@@ -36,8 +36,14 @@ function flash(kind) {
   f.classList.add("on");
 }
 
-/** kind: "ok" (gesture sent or example saved), "reject" (no gesture), "start" (recording) */
+/** kind: "ok" (gesture sent or example saved), "reject" (no gesture), "start" (recording), "alarm" (the focus timer finished) */
 export function feedback(kind) {
+  if (kind === "alarm") {
+    flash("ok");
+    if (canVibrate) navigator.vibrate([300, 150, 300, 150, 300]);
+    [0, 250, 500].forEach((t) => setTimeout(() => beep(880, 160), t));
+    return;
+  }
   if (kind !== "start") flash(kind);
   if (canVibrate) {
     navigator.vibrate(kind === "ok" ? 60 : kind === "reject" ? [30, 60, 30] : 15);

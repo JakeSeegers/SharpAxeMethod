@@ -16,7 +16,7 @@ import { getLog, addEntry, markUndone, clearLog, logToCsv, csvToLog } from "./lo
 import { createRunner } from "./action-runner.js";
 import { openActionEditor, keyName } from "./action-editor.js";
 import { describeAction, labelFromId, gestureId, normalizeAction } from "./custom-actions.js";
-import { NAMES, STORAGE_KEY, knownGestures, rememberGesture, gestureLabel, getActions, setAction, whereRuns, zoteroCommands } from "../shared/gesture-map.js";
+import { NAMES, STORAGE_KEY, knownGestures, rememberGesture, gestureLabel, getActions, setAction, whereRuns, zoteroCommands, phoneCommands, rememberPhoneGestures } from "../shared/gesture-map.js";
 import { linkZotero } from "../shared/zotero-link.js";
 
 const MODULES = {
@@ -396,6 +396,8 @@ export function handleGesture(event) {
   } else if (where === "zotero") {
     showOverlay(`${ev.label} → ${text}`, event.confidence); // the extension does it and answers
     if (!zoteroHere) tell(false, "the Zotero extension is not connected. Open Sharp Axe in the Chrome that has the extension.");
+  } else if (where === "phone") {
+    showOverlay(`${ev.label} → ${text}`, event.confidence); // the phone did it itself
   } else if (where === "home") {
     showOverlay(`${ev.label} → ${text}`, event.confidence); // the Sharp Axe page does it and answers
     if (!homeHere) tell(false, "open the Sharp Axe page to do this.");
@@ -513,7 +515,8 @@ function announce() {
       const action = gestureAction(gesture);
       return { gesture, label: lbl, action: action ? describeAction(action, mod.actions) : "" };
     });
-  relay.sendInfo({ name: DISPLAY_NAME, commands, zotero: zoteroCommands(all) });
+  // Without the Sharp Axe page, this page gives the phone the list to edit.
+  relay.sendInfo({ name: DISPLAY_NAME, commands, zotero: zoteroCommands(all), phone: phoneCommands(all), ...(homeHere ? {} : { actions: all }) });
 }
 
 let phonesBefore = 0;
@@ -549,7 +552,11 @@ async function openRoom({ fresh = false } = {}) {
   linkZotero(room); // the Zotero extension joins this room by itself
   setPill($("#phonePill"), "warn", "Phone: not connected");
   try {
-    relay = await connectRelay({ room, role: "display", name: DISPLAY_NAME, onGesture: handleGesture, onStatus: (s, d) => {
+    relay = await connectRelay({ room, role: "display", name: DISPLAY_NAME, onGesture: handleGesture,
+      onInfo: (i) => i.name === "Phone" && rememberPhoneGestures(i) && renderMapping(),
+      // A change from the phone. The Sharp Axe page applies it when it is open.
+      onApp: (m) => m.type === "map_set" && !homeHere && /^[a-z][a-z0-9_]{0,31}$/.test(m.gesture) && (setAction(m.gesture, m.action ?? null), renderMapping()),
+      onStatus: (s, d) => {
       onRelayStatus(s, d);
       if (s === "connected") announce();
     }, onPeers });

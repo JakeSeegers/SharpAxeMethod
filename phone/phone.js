@@ -11,6 +11,8 @@ import * as store from "../shared/store.js";
 import { $, el, toast, setPill, choose, askText, download, pickFile } from "../shared/ui.js";
 import { mountCloudPanel } from "../shared/cloud-ui.js";
 import { statusText } from "../shared/relay-status.js";
+import { openActionEditor } from "../display/action-editor.js";
+import { renderShelf } from "../shared/shelf-view.js";
 
 const params = new URLSearchParams(location.search);
 
@@ -45,6 +47,7 @@ function label(id) {
 function saveTraining(t) {
   if (!store.save("training", t)) toast("The browser storage is full. Export your examples, then delete some.", "error", 8000);
   retrain();
+  sendPhoneInfo(); // a new or renamed gesture shows in Sharp Axe at once
   cloudUi.refresh();
 }
 
@@ -60,7 +63,7 @@ function retrain() {
 const capture = createCapture({ onRate: renderSensorInfo });
 let relay = null;
 let wake = null;
-let mode = "use"; // "use" | "train"
+let mode = "use"; // "use" | "train" | "shelf"
 let trainGesture = getGestures()[0]?.id ?? null;
 const recent = {}; // gesture id -> last results of new examples (true = recognized as itself)
 let cooldownUntil = 0;
@@ -84,24 +87,42 @@ function onRelayStatus(status, detail) {
 }
 relayPill.addEventListener("click", () => relay?.reconnect());
 
-// ---------- the receiver (display page or Zotero extension) ----------
+// ---------- Sharp Axe on the computer: what each gesture does ----------
 
-let receivers = []; // names of the connected receivers
-const infos = new Map(); // receiver name -> { name, commands }
+let receivers = []; // names of the connected parts: "Sharp Axe", "Display page", "Zotero extension"
+const infos = new Map(); // name -> { name, commands, zotero, phone, actions? }
+
+/** Tell the computer this phone's gesture names, so new gestures show in the list at once. */
+function sendPhoneInfo() {
+  relay?.sendInfo({ name: "Phone", commands: getGestures().map((g) => ({ gesture: g.id, label: g.label, action: "" })) });
+}
 
 function onPeers(roles, peers = []) {
   const list = peers.length ? peers.filter((p) => p.role === "display") : roles.filter((r) => r === "display").map(() => ({ name: "" }));
   // A receiver with no name runs an old version (from before names were sent).
+  const before = receivers;
   receivers = list.map((p) => p.name || "a receiver with an old version (reload it)");
   for (const name of [...infos.keys()]) if (!receivers.includes(name)) infos.delete(name);
+  if (receivers.some((r) => !before.includes(r))) sendPhoneInfo();
+  if (mode === "shelf" && receivers.includes("Zotero extension") !== before.includes("Zotero extension")) askShelf();
+  if (homeHere() && !before.includes("Sharp Axe")) relay?.sendApp({ type: "now_get" });
+  if (!homeHere()) now = null;
+  renderNow();
   setPill(peerPill, receivers.length ? "ok" : "warn", receivers.length ? `Connected to ${receivers.join(", ")}` : "Receiver: not found");
   renderReceiver();
 }
 
 function onInfo(info) {
+  if (info.name === "Phone") return; // another phone
   infos.set(info.name, info);
   renderReceiver();
 }
+
+/** The part that keeps the one list: Sharp Axe, or the display page without it. */
+const listKeeper = () => infos.get("Sharp Axe") || infos.get("Display page") || null;
+
+/** The phone's own commands (gesture -> command), from the one list. */
+const phoneCommands = () => listKeeper()?.phone || {};
 
 function renderReceiver() {
   const list = $("#receiverList");
@@ -113,27 +134,45 @@ function renderReceiver() {
     return;
   }
   if (!receivers.length) {
-    $("#receiverTitle").textContent = "No receiver found";
-    help.innerHTML = 'Open <b>Sharp Axe</b> on your computer and select <b>✋ Gestures</b>. If the phone is not paired, scan the QR code there. <a href="../gestures/">How gestures work</a>';
+    $("#receiverTitle").textContent = "Sharp Axe not found";
+    help.innerHTML = 'Open <b>Sharp Axe</b> on your computer. If the phone is not paired, select <b>✋ Gestures</b> there and scan the QR code. <a href="../gestures/">How gestures work</a>';
     return;
   }
-  const shown = receivers.map((name) => infos.get(name)).filter(Boolean);
-  $("#receiverTitle").textContent = shown.length ? `What your gestures do on ${shown.map((i) => i.name).join(" and ")}` : `Connected to ${receivers.join(", ")}`;
-  help.textContent = shown.length ? "" : "Waiting for the gesture list from the receiver…";
-  const known = new Map(getGestures().map((g) => [g.id, g.label]));
-  // Sharp Axe (or the display page) lists the whole list; the extension's list is only its Zotero part.
-  let listing = shown.filter((i) => i.commands.length);
-  if (listing.some((i) => i.name !== "Zotero extension")) listing = listing.filter((i) => i.name !== "Zotero extension");
-  for (const info of listing) {
-    for (const c of info.commands) {
-      const li = el("li", { class: c.action ? "" : "none" },
-        el("span", { class: "g" }, known.get(c.gesture) || c.label),
-        el("span", { class: "a" }, (listing.length > 1 && info.name !== "Sharp Axe" ? info.name + ": " : "") + (c.action || "nothing")));
-      list.append(li);
-    }
+  $("#receiverTitle").textContent = "What your gestures do";
+  const home = infos.get("Sharp Axe");
+  const display = infos.get("Display page");
+  const zotero = infos.get("Zotero extension");
+  const keeper = listKeeper();
+  // One row per gesture: the one list first, then the display page's profile action.
+  const text = new Map();
+  for (const c of [...(zotero && !keeper ? zotero.commands : []), ...(display?.commands || []).map((c) => ({ ...c, action: c.action && home ? `Display page: ${c.action}` : c.action })), ...(home?.commands || [])]) {
+    if (c.action || !text.has(c.gesture)) text.set(c.gesture, { label: c.label, action: c.action });
   }
-  const untrained = shown.flatMap((i) => i.commands).filter((c) => c.action && !known.has(c.gesture));
-  if (untrained.length) help.textContent = `Not on this phone yet: ${untrained.map((c) => c.label).join(", ")}. Add and train them in the Train tab.`;
+  const mine = getGestures();
+  const ids = [...new Set([...mine.map((g) => g.id), ...text.keys()])];
+  const editable = !!keeper?.actions;
+  for (const g of ids) {
+    const t = text.get(g);
+    const li = el("li", { class: t?.action ? "" : "none" },
+      el("span", { class: "g" }, mine.find((x) => x.id === g)?.label || t?.label || labelFromId(g)),
+      el("span", { class: "a" }, t?.action || "nothing"),
+      editable ? el("button", { class: "quiet small edit", onclick: () => editGesture(g) }, "Edit") : "");
+    list.append(li);
+  }
+  const untrained = ids.filter((g) => text.get(g)?.action && !mine.some((x) => x.id === g));
+  help.textContent = !keeper && !zotero ? "Waiting for the gesture list…"
+    : !editable ? "To change what a gesture does, open Sharp Axe on your computer."
+    : untrained.length ? `Not on this phone yet: ${untrained.map((g) => text.get(g).label).join(", ")}. Add and train them in the Train tab.` : "";
+}
+
+/** Change what a gesture does, for the whole system. Sharp Axe on the computer saves it. */
+async function editGesture(g) {
+  const keeper = listKeeper();
+  if (!keeper?.actions) return toast("Open Sharp Axe on your computer to change gestures.", "warn");
+  const r = await openActionEditor({ title: label(g), action: keeper.actions[g] ?? null, moduleActions: {} });
+  if (!r) return;
+  const sent = await relay?.sendApp({ type: "map_set", gesture: g, action: r.action });
+  toast(sent ? "Saved. Sharp Axe updates the list." : "Not saved: no connection. Try again.", sent ? "ok" : "error");
 }
 
 // Results of the last gesture: a receiver says what it did ("Saved to Zotero: …").
@@ -162,7 +201,8 @@ function renderLastSent() {
 async function connect(room) {
   relay?.close();
   setPill(peerPill, "warn", "Receiver: waiting…");
-  relay = await connectRelay({ room, role: "phone", name: "Phone", onStatus: onRelayStatus, onPeers, onInfo, onResult });
+  relay = await connectRelay({ room, role: "phone", name: "Phone", onStatus: onRelayStatus, onPeers, onInfo, onResult, onApp });
+  sendPhoneInfo();
   renderReceiver();
 }
 
@@ -223,6 +263,7 @@ $("#endBtn").addEventListener("click", async () => {
   relay = null;
   receivers = [];
   infos.clear();
+  now = null;
   renderReceiver();
   $("#mainPanel").hidden = true;
   $("#joinPanel").hidden = false;
@@ -253,13 +294,143 @@ function setMode(m) {
   mode = m;
   $("#tabUse").setAttribute("aria-selected", m === "use");
   $("#tabTrain").setAttribute("aria-selected", m === "train");
+  $("#tabShelf").setAttribute("aria-selected", m === "shelf");
   $("#trainBar").hidden = m !== "train";
-  $("#receiverPanel").hidden = m === "train";
+  $("#receiverPanel").hidden = m !== "use";
+  renderNow();
+  $("#shelfPanel").hidden = m !== "shelf";
+  if (m === "shelf") askShelf();
   $("#holdArea").classList.toggle("training", m === "train");
+  $("#holdArea").classList.toggle("small", m === "shelf"); // the shelf comes first; gestures still work
   $("#holdLabel").textContent = m === "train" ? (trainGesture ? `Hold to record: ${label(trainGesture)}` : "Add a gesture first") : "Hold to gesture";
 }
 $("#tabUse").addEventListener("click", () => setMode("use"));
 $("#tabTrain").addEventListener("click", () => setMode("train"));
+$("#tabShelf").addEventListener("click", () => setMode("shelf"));
+
+// ---------- the bookshelf (kept by the Zotero extension on the computer) ----------
+
+let shelfQuery = "";
+let shelfWait = 0;
+const zoteroHere = () => receivers.includes("Zotero extension");
+
+function askShelf() {
+  showShelf(store.getSetting("shelfCache", null));
+  if (!relay) return;
+  if (!zoteroHere()) return;
+  $("#shelfNote").textContent = "Loading…";
+  relay.sendApp({ type: "shelf_get", query: shelfQuery });
+  clearTimeout(shelfWait);
+  shelfWait = setTimeout(() => {
+    if ($("#shelfNote").textContent === "Loading…") $("#shelfNote").textContent = "No answer from the Zotero extension. Update it to version 0.17 or later, then select Refresh.";
+  }, 8000);
+}
+
+function showShelf(data) {
+  const note = $("#shelfNote");
+  if (!zoteroHere()) {
+    note.textContent = data
+      ? `The Zotero extension is not connected. This is the copy from ${new Date(data.at || 0).toLocaleString()}. Open Chrome on your computer to update it.`
+      : "The Zotero extension is not connected. Open Chrome on your computer (with the extension) to see your bookshelf.";
+  } else note.textContent = data?.query ? `Search: ${data.query}` : "";
+  if (!data) return $("#shelfBox").replaceChildren();
+  renderShelf($("#shelfBox"), data, {
+    open: (url) => window.open(url, "_blank", "noopener"),
+    openThere: zoteroHere() ? (url) => shelfAction(url, "open_computer") : null,
+    action: shelfAction,
+    task: (title, url) => sendToHome({ type: "task_add", text: `Read: ${title}`, url, plain: true }),
+  });
+}
+
+function shelfAction(url, op) {
+  if (!relay || !zoteroHere()) return toast("The Zotero extension is not connected.", "warn");
+  relay.sendApp({ type: "shelf_action", url, op, query: shelfQuery });
+  if (op === "open_computer") toast("Opened on your computer.", "ok");
+  if (op === "save_zotero") toast("Saving to Zotero on your computer…", "info", 6000);
+}
+
+// ---------- "Now": the current Sharp Axe task and the focus timer ----------
+
+let now = null; // { task, open, timer: { running, left, total } }
+let nowAt = 0;
+const homeHere = () => receivers.includes("Sharp Axe");
+
+function renderNow() {
+  const show = mode === "use" && !!relay;
+  $("#nowPanel").hidden = !show || !homeHere();
+  $("#nowAbsent").hidden = !show || homeHere();
+  if ($("#nowPanel").hidden) return;
+  if (!now) {
+    $("#nowTask").textContent = "Loading…";
+    return;
+  }
+  $("#nowTask").textContent = now.task ? now.task.text : "No open task. Add one below.";
+  $("#nowMore").textContent = now.open > 1 ? `${now.open - 1} more after this one` : "";
+  $("#nowComplete").disabled = !now.task;
+  $("#nowNext").disabled = now.open < 2;
+  renderNowTimer();
+}
+
+function renderNowTimer() {
+  if (!now) return;
+  const t = now.timer;
+  const left = t.running ? Math.max(0, t.left - (Date.now() - nowAt) / 1000) : t.left;
+  const s = Math.ceil(left);
+  $("#nowTimer").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  $("#nowTimer").classList.toggle("running", t.running);
+  $("#nowTimerBtn").textContent = t.running ? "Pause timer" : t.left > 0 && t.left < t.total ? "Resume timer" : "Start timer";
+}
+setInterval(() => now?.timer.running && !$("#nowPanel").hidden && renderNowTimer(), 1000);
+
+function sendToHome(message) {
+  if (!relay || !homeHere()) {
+    toast("Open Sharp Axe on your computer first.", "warn");
+    return false;
+  }
+  relay.sendApp(message);
+  return true;
+}
+
+$("#nowComplete").addEventListener("click", () => sendToHome({ type: "do", command: "complete_task" }));
+$("#nowNext").addEventListener("click", () => sendToHome({ type: "do", command: "next_task" }));
+$("#nowTimerBtn").addEventListener("click", () => sendToHome({ type: "do", command: "timer_toggle" }));
+$("#addTaskForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("#addTaskInput").value.trim();
+  if (!text) return;
+  if (sendToHome({ type: "task_add", text })) $("#addTaskInput").value = "";
+});
+
+function onApp(m) {
+  if (m.type === "now") {
+    now = m;
+    nowAt = Date.now();
+    renderNow();
+  } else if (m.type === "done") {
+    toast(m.text, m.ok ? "ok" : "warn");
+  } else if (m.type === "timer_done") {
+    feedback("alarm");
+    toast(m.text, "ok", 10000);
+    showResult(`<strong>⏰ ${escapeHtml(m.text)}</strong>`);
+  } else if (m.type === "shelf") {
+    if (m.message) toast(m.message, m.ok === false ? "warn" : "ok", 6000);
+    const data = { ...m, at: Date.now() };
+    delete data.type;
+    delete data.message;
+    delete data.ok;
+    if (!data.query) store.setSetting("shelfCache", data); // keep the plain shelf, not a search
+    if ((data.query || "") !== shelfQuery) return; // an old answer
+    showShelf(data);
+    if (m.message) $("#shelfNote").textContent = m.message;
+  }
+}
+
+let shelfTimer = 0;
+$("#shelfSearch").addEventListener("input", (e) => {
+  clearTimeout(shelfTimer);
+  shelfTimer = setTimeout(() => { shelfQuery = e.target.value.trim(); askShelf(); }, 400);
+});
+$("#shelfRefresh").addEventListener("click", askShelf);
 
 $("#targetCount").textContent = defaults.training.targetPerGesture;
 
@@ -423,6 +594,13 @@ async function sendGesture(gesture, confidence) {
   const id = makeEventId();
   const event = { id, gesture, confidence: +confidence.toFixed(3), time: Date.now(), source: "phone", label: label(gesture) };
   const head = `<strong>${escapeHtml(label(gesture))}</strong> · ${Math.round(confidence * 100)}%`;
+  if (phoneCommands()[gesture] === "open_shelf") {
+    // A command for the phone itself: nothing to send.
+    feedback("ok");
+    lastSent = null;
+    setMode("shelf");
+    return showResult(head + "<br><span class='small'>Phone: opened the bookshelf.</span>");
+  }
   if (!relay) {
     feedback("reject");
     return showResult(head + "<br><span class='small'>Not sent: no relay connection.</span>");

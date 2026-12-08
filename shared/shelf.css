@@ -1,0 +1,19 @@
+/* The bookshelf view (shared/shelf-view.js): the main Sharp Axe page and the phone. */
+.shelf-section { margin-top: .8rem; }
+.shelf-section h3 { margin: 0 0 .35rem; font-size: 1rem; }
+.shelf-count { color: var(--muted, #5f6670); font-weight: normal; }
+.shelf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+.shelf-book { display: flex; gap: .6rem; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  padding: .5rem .6rem; border: 1px solid var(--line, #d9d7d0); border-left: 6px solid #7b2d26; border-radius: 8px; }
+.shelf-book:nth-child(4n+2) { border-left-color: #1f4e5f; }
+.shelf-book:nth-child(4n+3) { border-left-color: #3d5a3b; }
+.shelf-book:nth-child(4n+4) { border-left-color: #8a5a1f; }
+.shelf-book.read { opacity: .7; }
+.shelf-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 14rem; }
+.shelf-title { font-weight: 600; overflow-wrap: anywhere; }
+.shelf-sub { color: var(--muted, #5f6670); font-size: .85rem; }
+.shelf-buttons { display: flex; flex-wrap: wrap; gap: .3rem; }
+.shelf-buttons button { padding: .3rem .6rem; font-size: .85rem; }
+.shelf-buttons button.primary { background: var(--accent, #2f6f4f); color: var(--accent-ink, #fff); border-color: var(--accent, #2f6f4f); font-weight: 600; }
+.shelf-buttons button.quiet { border-color: transparent; background: transparent; color: var(--muted, #5f6670); }
+.shelf-empty { color: var(--muted, #5f6670); font-size: .9rem; margin: .2rem 0; }
