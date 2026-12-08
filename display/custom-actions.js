@@ -9,6 +9,14 @@
 //
 // This file has no browser code at the top level, so Node tests can import it.
 
+// Commands of the Zotero Chrome extension. The extension does them when it is in the same room.
+export const ZOTERO_COMMANDS = {
+  save_zotero: "Save this page to Zotero",
+  read_later: "Add this page to the reading shelf",
+  open_shelf: "Open the bookshelf",
+  open_zotero: "Open the Zotero web library",
+};
+
 export const ACTION_TYPES = {
   undo: { label: "Undo", fields: [] },
   none: { label: "Do nothing", fields: [] },
@@ -87,6 +95,10 @@ export const ACTION_TYPES = {
     ],
   },
   copy: { label: "Copy text", fields: [{ key: "text", label: "Text", type: "textarea", required: true }] },
+  zotero: {
+    label: "Zotero extension (Chrome)",
+    fields: [{ key: "command", label: "Command", type: "select", options: Object.keys(ZOTERO_COMMANDS), labels: ZOTERO_COMMANDS, default: "save_zotero" }],
+  },
   wait: { label: "Wait (in a sequence)", fields: [{ key: "ms", label: "Milliseconds", type: "number", default: 500 }] },
 };
 
@@ -171,6 +183,7 @@ export function describeAction(a, moduleActions = {}) {
     case "notify": return `Notify “${short(n.title)}”`;
     case "copy": return "Copy text";
     case "wait": return `Wait ${n.ms} ms`;
+    case "zotero": return `Zotero: ${ZOTERO_COMMANDS[n.command] || n.command}`;
     default: return ACTION_TYPES[n.type]?.label || n.type;
   }
 }

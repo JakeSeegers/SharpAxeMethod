@@ -121,11 +121,12 @@ function renderReceiver() {
   $("#receiverTitle").textContent = shown.length ? `What your gestures do on ${shown.map((i) => i.name).join(" and ")}` : `Connected to ${receivers.join(", ")}`;
   help.textContent = shown.length ? "" : "Waiting for the gesture list from the receiver…";
   const known = new Map(getGestures().map((g) => [g.id, g.label]));
-  for (const info of shown) {
+  const listing = shown.filter((i) => i.commands.length);
+  for (const info of listing) {
     for (const c of info.commands) {
       const li = el("li", { class: c.action ? "" : "none" },
         el("span", { class: "g" }, known.get(c.gesture) || c.label),
-        el("span", { class: "a" }, (shown.length > 1 ? info.name + ": " : "") + (c.action || "nothing")));
+        el("span", { class: "a" }, (listing.length > 1 ? info.name + ": " : "") + (c.action || "nothing")));
       list.append(li);
     }
   }

@@ -118,6 +118,7 @@ export function createRunner(ctx) {
         ctx.undo();
         return null;
       case "none":
+      case "zotero": // the Zotero extension does this one
         return null;
       case "message":
         ctx.message(fill(a.text, event), Number(a.seconds) || 3);

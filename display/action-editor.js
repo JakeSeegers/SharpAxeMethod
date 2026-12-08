@@ -47,6 +47,7 @@ export function openActionEditor(p) {
     const generalGroup = el("optgroup", { label: "General" });
     for (const [type, def] of Object.entries(ACTION_TYPES)) {
       if (type === "wait" && !p.inSequence) continue;
+      if (type === "zotero" && p.inSequence) continue; // the extension reads only a gesture's own action
       generalGroup.append(el("option", { value: type }, def.label));
     }
     const seqGroup = el("optgroup", { label: "More" });
@@ -128,7 +129,7 @@ export function openActionEditor(p) {
           let input;
           const val = values[f.key];
           if (f.type === "textarea") input = el("textarea", { rows: "3", spellcheck: "false" }, val ?? "");
-          else if (f.type === "select") input = el("select", {}, f.options.map((o) => el("option", { value: o, selected: o === val }, o)));
+          else if (f.type === "select") input = el("select", {}, f.options.map((o) => el("option", { value: o, selected: o === val }, f.labels?.[o] || o)));
           else if (f.type === "checkbox") input = el("input", { type: "checkbox", checked: !!val });
           else input = el("input", { type: f.type === "number" ? "number" : "text", value: val ?? "", step: "any" });
           input.dataset.key = f.key;
