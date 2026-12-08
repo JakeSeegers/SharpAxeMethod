@@ -41,6 +41,16 @@ function rememberGesture(id, lbl) {
 }
 const label = (g) => knownGestures()[g] || labelFromId(g);
 
+// Zotero commands work in every profile: they are kept outside the profiles (gesture -> command id).
+const zoteroGestures = () => store.getSetting("zoteroGestures", {});
+const setZoteroGestures = (m) => store.setSetting("zoteroGestures", m);
+
+/** What a gesture does now: its Zotero command (all profiles), or else the action of the active profile. */
+function gestureAction(g) {
+  const z = zoteroGestures()[g];
+  return z ? { type: "zotero", command: z } : profile?.gestures[g];
+}
+
 // ---------- profiles ----------
 
 const repoProfiles = await fetch("../config/profiles.json").then((r) => r.json());
@@ -103,7 +113,7 @@ async function activateProfile(id) {
     profile: () => profile,
     label,
     describe: (a) => describeAction(a, mod?.actions || {}),
-    runGesture: (g) => runAction(profile.gestures[g], "mouse", null, { gesture: g, label: label(g), source: "mouse" }),
+    runGesture: (g) => runAction(gestureAction(g), "mouse", null, { gesture: g, label: label(g), source: "mouse" }),
   });
   mod.run = (action, source) => runAction(action, source);
   renderProfilePicker();
@@ -191,10 +201,12 @@ function renderMapping() {
   // Gestures of this profile first, then other gestures that the page knows.
   const ids = [...new Set([...Object.keys(profile.gestures), ...Object.keys(knownGestures())])];
   const rows = ids.map((g) => {
-    const a = profile.gestures[g];
+    const a = gestureAction(g);
+    const everywhere = !!zoteroGestures()[g];
     return el("tr", { class: a ? "" : "unmapped" },
       el("td", {}, label(g)),
-      el("td", {}, a ? describeAction(a, mod?.actions || {}) : el("span", { class: "muted" }, "no action"), " ", ...keysFor(a).map((k) => el("kbd", {}, k))),
+      el("td", {}, a ? describeAction(a, mod?.actions || {}) : el("span", { class: "muted" }, "no action"),
+        everywhere ? el("span", { class: "muted" }, " (all profiles)") : "", " ", ...keysFor(a).map((k) => el("kbd", {}, k))),
       el("td", {}, el("button", { class: "quiet small", onclick: () => editGesture(g) }, "Edit")));
   });
   // Keys that have an action that no gesture has.
@@ -211,18 +223,26 @@ function renderMapping() {
 }
 
 async function editGesture(g) {
-  const old = profile.gestures[g] ?? null;
-  const oldKey = old ? Object.keys(profile.keys || {}).find((k) => same(profile.keys[k], old)) ?? null : null;
-  const r = await openActionEditor({ title: `${label(g)} (${g})`, action: old, key: oldKey, moduleActions: mod?.actions || {} });
+  const old = gestureAction(g) ?? null;
+  const wasZotero = !!zoteroCommand(g);
+  const own = profile.gestures[g] ?? null;
+  const oldKey = own && !wasZotero ? Object.keys(profile.keys || {}).find((k) => same(profile.keys[k], own)) ?? null : null;
+  const r = await openActionEditor({ title: `${label(g)} (${g})`, action: old, key: wasZotero ? undefined : oldKey, moduleActions: mod?.actions || {} });
   if (!r) return;
-  // A key cannot reach the Zotero extension: a Zotero action gets no key, and the old key keeps its action.
-  const toZotero = normalizeAction(r.action, mod?.actions || {})?.type === "zotero";
+  const z = normalizeAction(r.action, mod?.actions || {});
+  const all = { ...zoteroGestures() };
+  delete all[g];
+  // A Zotero command is for every profile. A key cannot reach the extension, so the profile's own action and key stay.
+  if (z?.type === "zotero") all[g] = z.command;
+  setZoteroGestures(all);
+  const ownIsZotero = normalizeAction(own, mod?.actions || {})?.type === "zotero";
+  if (z?.type === "zotero" || (wasZotero && !ownIsZotero && r.action === null)) {
+    if (ownIsZotero) updateProfile((p) => void delete p.gestures[g]); // move an older one-profile Zotero action out
+    else renderMapping();
+    return;
+  }
   updateProfile((p) => {
     p.keys ||= {};
-    if (toZotero) {
-      p.gestures[g] = r.action;
-      return;
-    }
     if (oldKey) delete p.keys[oldKey];
     if (r.action === null) delete p.gestures[g];
     else {
@@ -380,7 +400,7 @@ export function handleGesture(event) {
   if (!profile || !mod) return;
   if (rememberGesture(event.gesture, event.label)) renderMapping();
   const ev = { ...event, label: label(event.gesture) };
-  const action = profile.gestures[event.gesture];
+  const action = gestureAction(event.gesture);
   const text = action ? describeAction(action, mod.actions) : "";
   const logId = addEntry({ ...event, profile: profile.id, action: text });
   if (!action) {
@@ -489,8 +509,10 @@ let zoteroHere = false; // the Zotero extension is in this room
 
 /** The Zotero command of a gesture in the active profile, or "". */
 function zoteroCommand(gesture) {
+  const all = zoteroGestures()[gesture];
+  if (all) return all;
   const n = normalizeAction(profile?.gestures[gesture], mod?.actions || {});
-  return n?.type === "zotero" ? n.command : "";
+  return n?.type === "zotero" ? n.command : ""; // from an older version: in one profile only
 }
 
 /**
@@ -502,7 +524,7 @@ function announce() {
   if (!relay || !profile || !mod) return;
   const zotero = {};
   const commands = Object.entries(knownGestures()).map(([gesture, lbl]) => {
-    const action = profile.gestures[gesture];
+    const action = gestureAction(gesture);
     if (zoteroCommand(gesture)) zotero[gesture] = zoteroCommand(gesture);
     return { gesture, label: lbl, action: action ? describeAction(action, mod.actions) : "" };
   });
