@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gestures – Sharp Axe Method</title>
+  <link rel="stylesheet" href="../shared/base.css" />
+  <style>
+    body { max-width: 52rem; margin: 0 auto; padding: 1rem 1rem 4rem; }
+    .back { font-size: .9rem; }
+    h1 { margin: .5rem 0 .25rem; }
+    .lead { font-size: 1.05rem; margin-top: 0; }
+    .flow { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 1rem 0 1.5rem; font-weight: 600; }
+    .flow span.box { border: 1px solid var(--line, #ccc); border-radius: 10px; padding: .4rem .7rem; background: var(--panel, #fff); }
+    .steps { counter-reset: step; display: grid; gap: 1rem; }
+    .step { position: relative; padding-left: 3rem; }
+    .step::before { counter-increment: step; content: counter(step); position: absolute; left: 1rem; top: 1rem; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--accent, #2f6f4f); color: #fff; display: grid; place-items: center; font-weight: 700; }
+    .step h2 { margin: 0 0 .4rem; font-size: 1.15rem; }
+    .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .75rem; margin-top: .5rem; }
+    .choice { border: 1px solid var(--line, #ddd); border-radius: 10px; padding: .75rem; }
+    .choice h3 { margin: 0 0 .3rem; font-size: 1rem; }
+    .choice ul, .step ol { margin: .3rem 0; padding-left: 1.2rem; }
+    .qr-row { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+    #qr { width: 140px; height: 140px; background: #fff; border-radius: 8px; padding: 4px; }
+    #qr svg { width: 100%; height: 100%; }
+    a.button { display: inline-block; padding: .55rem .9rem; border-radius: 8px; background: var(--accent, #2f6f4f); color: var(--accent-ink, #fff); text-decoration: none; font-weight: 600; }
+    a.button.secondary { background: transparent; color: inherit; border: 1px solid var(--line, #ccc); }
+    table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+    td, th { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line, #e3e3e3); vertical-align: top; }
+  </style>
+</head>
+<body>
+  <a class="back" href="../">← Sharp Axe Method</a>
+  <h1>Control with gestures</h1>
+  <p class="lead">Hold your phone, do a gesture, and your computer does an action. The phone recognizes the gesture itself and sends only its name.</p>
+
+  <div class="flow" aria-label="How the parts connect">
+    <span class="box">📱 Phone page</span> → <span>gesture name</span> → <span class="box">🖥️ Display page</span> <span>or</span> <span class="box">🧩 Zotero extension</span>
+  </div>
+
+  <div class="steps">
+    <section class="panel step">
+      <h2>Open the phone page on your phone</h2>
+      <div class="qr-row">
+        <div id="qr" aria-label="QR code for the phone page"></div>
+        <div>
+          <p>Scan this code with your phone, or open <a href="../phone/">the phone page</a>.
+             The first time, train your gestures on the <b>Train</b> tab (about 25 examples of each).</p>
+          <a class="button" href="../phone/">Open the phone page</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel step">
+      <h2>Choose what the gestures control (the receiver)</h2>
+      <div class="choices">
+        <div class="choice">
+          <h3>🖥️ Display page</h3>
+          <ul>
+            <li>Panels, flashcards and a timer</li>
+            <li>Your own actions: messages, counters, speech, sounds</li>
+            <li>Webhooks to other services (IFTTT, Home Assistant, …)</li>
+          </ul>
+          <a class="button secondary" href="../display/">Open the display page</a>
+        </div>
+        <div class="choice">
+          <h3>🧩 Zotero extension (Chrome)</h3>
+          <ul>
+            <li>Save the open page to Zotero (look up, AI, save)</li>
+            <li>Add the open page to your reading shelf</li>
+            <li>Open your bookshelf or your Zotero web library</li>
+          </ul>
+          <p class="small">In the extension settings, go to <b>Gestures from your phone</b> and turn it on.
+            The extension is in <a href="https://github.com/JakeSeegers/ohm-zotero-chrome">ohm-zotero-chrome</a> (see GESTURES.md there).</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel step">
+      <h2>Pair: scan the receiver's QR code with the phone</h2>
+      <p>The display page shows its QR code at the top left. The Zotero extension shows its QR code in its settings.
+         After you scan it, select <b>Start</b> on the phone.</p>
+      <p>The phone then shows <b>Connected to Display page</b> or <b>Connected to Zotero extension</b>, and a list of
+         <b>what each gesture does</b> there. The receiver shows <b>Phone connected</b>.</p>
+      <p class="small">The phone is in one room at a time. To change the receiver, scan the other receiver's QR code.</p>
+    </section>
+
+    <section class="panel step">
+      <h2>Use it</h2>
+      <ol>
+        <li>On the phone, press and hold the large area.</li>
+        <li>Do one gesture, then release.</li>
+        <li>The phone shows <b>Delivered</b>, and then what the receiver did, for example <i>Zotero extension: Saved to Zotero: “Title”</i>.</li>
+      </ol>
+      <p class="small">For the Zotero extension, the action is on the page that is in front in Chrome.</p>
+    </section>
+  </div>
+
+  <h2>If something does not work</h2>
+  <table>
+    <tr><th>The phone shows</th><th>Do this</th></tr>
+    <tr><td>Receiver: not found</td><td>Open the receiver (display page, or turn on gestures in the extension), then scan its QR code again.</td></tr>
+    <tr><td>Reconnecting…</td><td>Wait. It connects again by itself. Select the pill to try at once.</td></tr>
+    <tr><td>Not delivered</td><td>The receiver did not confirm the gesture. Check that the receiver is open and connected.</td></tr>
+    <tr><td>Below the confidence threshold</td><td>Record more examples of that gesture on the Train tab.</td></tr>
+  </table>
+
+  <script type="module">
+    import qrcode from "../vendor/qrcode.mjs";
+    const qr = qrcode(0, "M");
+    qr.addData(new URL("../phone/", location.href).href);
+    qr.make();
+    document.getElementById("qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  </script>
+</body>
+</html>

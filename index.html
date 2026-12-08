@@ -165,6 +165,9 @@
     display: block; margin-top: 1px; font-weight: 400;
   }
   .menu-divider { height: 1px; background: var(--line); margin: 4px 8px; }
+  a.menu-item, a.menu-btn { text-decoration: none; }
+  .gesture-link { width: auto; padding: 0 11px; gap: 6px; font-size: 13px; font-weight: 600; }
+  @media (max-width: 420px) { .gesture-link .gesture-link-text { display: none; } .gesture-link { width: 36px; padding: 0; } }
 
   /* ─── MAIN ──────────────────────────────────────────────────────── */
   main {
@@ -918,6 +921,9 @@
   </div>
   <div class="topbar-right">
     <div class="pips" id="pips" aria-label="Progress"></div>
+    <a class="menu-btn gesture-link" href="gestures/" title="Control pages with gestures from your phone">
+      <span aria-hidden="true">✋</span><span class="gesture-link-text">Gestures</span>
+    </a>
     <div class="menu-wrap">
       <button class="menu-btn" id="menuBtn" aria-label="Menu" aria-haspopup="true" aria-expanded="false">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
@@ -976,6 +982,28 @@
             <span class="menu-item-sub">See and edit recurring to-dos</span>
           </span>
         </button>
+        <div class="menu-divider"></div>
+        <a class="menu-item" href="gestures/" role="menuitem">
+          <span style="width:18px;text-align:center">✋</span>
+          <span>
+            Gestures: how it works
+            <span class="menu-item-sub">Phone, display page and Zotero extension</span>
+          </span>
+        </a>
+        <a class="menu-item" href="phone/" role="menuitem">
+          <span style="width:18px;text-align:center">📱</span>
+          <span>
+            Gesture phone
+            <span class="menu-item-sub">Open this on your phone</span>
+          </span>
+        </a>
+        <a class="menu-item" href="display/" role="menuitem">
+          <span style="width:18px;text-align:center">🖥️</span>
+          <span>
+            Gesture display
+            <span class="menu-item-sub">Panels, flashcards, timer, custom actions</span>
+          </span>
+        </a>
         <div class="menu-divider"></div>
         <button class="menu-item" id="miDrive" role="menuitem">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
