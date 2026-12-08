@@ -3,7 +3,7 @@ body { padding: .75rem; padding-bottom: 5rem; max-width: 34rem; margin: 0 auto; 
 button.big { padding: 1rem; font-size: 1.1rem; width: 100%; }
 button.danger { color: var(--error); }
 
-.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .25rem; }
 .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 
 .gesture-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
@@ -21,6 +21,7 @@ button.danger { color: var(--error); }
 }
 .hold.active { background: var(--accent); color: var(--accent-ink); border-style: solid; }
 .hold.cooldown { opacity: .55; }
+.hold.small { min-height: 5.5rem; font-size: 1.1rem; }
 .hold.training { border-color: var(--warn); color: var(--warn); }
 .hold.training.active { background: var(--warn); color: #fff; }
 
@@ -43,3 +44,15 @@ pre { white-space: pre-wrap; margin: 0; }
 .result .outcome { display: block; margin-top: .35rem; font-size: .95rem; }
 .result .outcome.ok { color: var(--ok); }
 .result .outcome.bad { color: var(--error); }
+
+.receiver-list .a { flex: 1; }
+.receiver-list .edit { margin-left: auto; }
+#shelfSearch { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: .45rem .6rem; }
+
+/* Action editor (the same as on the display page) */
+.action-editor { width: min(94vw, 34rem); }
+.action-editor textarea, .action-editor input[type="text"], .action-editor input[type="number"], .action-editor select { width: 100%; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: .45rem .6rem; }
+.action-editor .field { gap: .2rem; margin-bottom: .4rem; }
+.action-editor .mono, .action-editor textarea { font-family: ui-monospace, monospace; font-size: .85rem; }
+.action-editor .steps { margin: 0; padding-left: 1.4rem; }
+.action-editor .steps li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }

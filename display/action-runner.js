@@ -118,6 +118,7 @@ export function createRunner(ctx) {
         ctx.undo();
         return null;
       case "none":
+      case "phone": // the phone does this one itself
       case "zotero": // the Zotero extension does this one
         return null;
       case "sharpaxe": // the main Sharp Axe page does this one (ctx.sharpaxe exists only there)

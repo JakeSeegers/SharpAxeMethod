@@ -17,8 +17,9 @@ import { el } from "./ui.js";
 import { openActionEditor } from "../display/action-editor.js";
 import { createRunner } from "../display/action-runner.js";
 import { describeAction } from "../display/custom-actions.js";
-import { NAMES, STORAGE_KEY, knownGestures, rememberGesture, gestureLabel, getActions, setAction, whereRuns, zoteroCommands, listForPhone } from "./gesture-map.js";
-import { linkZotero } from "./zotero-link.js";
+import { NAMES, STORAGE_KEY, knownGestures, rememberGesture, gestureLabel, getActions, setAction, whereRuns, listInfo, addDefaultsOnce, rememberPhoneGestures } from "./gesture-map.js";
+import { linkZotero, askZotero } from "./zotero-link.js";
+import { renderShelf } from "./shelf-view.js";
 
 const ROOM_KEY = "displayRoom"; // shared with the display page (same site, same browser)
 
@@ -107,6 +108,7 @@ function onGesture(event) {
   const where = whereRuns(action);
   if (where === "home") {
     const r = runSharpAxe(action.command ?? action);
+    say(r.text, r.ok ? "success" : "error"); // also visible here, when the step is not on the screen
     result(event, r.ok, r.text);
   } else if (where === "any") {
     runner.run(action, { ...event, label: gestureLabel(event.gesture) });
@@ -114,12 +116,20 @@ function onGesture(event) {
   } else if (where === "display" && !has(NAMES.display)) {
     result(event, false, "this action is on the display page, and it is not open.");
   }
-  // "zotero": the extension does it and answers. "display": the display page does it.
+  // "zotero": the extension does it and answers. "display": the display page does it. "phone": the phone did it.
 }
 
 /** Send the phone (and the extension) the one gesture list. */
 function announce() {
-  relay?.sendInfo({ name: NAMES.home, commands: listForPhone(), zotero: zoteroCommands() });
+  relay?.sendInfo({ name: NAMES.home, ...listInfo() });
+}
+
+/** A change to the list from the phone. */
+function onApp(m) {
+  if (m.type === "map_set" && /^[a-z][a-z0-9_]{0,31}$/.test(m.gesture)) {
+    setAction(m.gesture, m.action ?? null); // announces the new list
+    say(`${gestureLabel(m.gesture)}: changed on the phone.`);
+  }
 }
 
 // ---------- connection ----------
@@ -134,6 +144,8 @@ async function connect({ fresh = false } = {}) {
   renderPanel();
   linkZotero(room).then((z) => {
     zotero = z;
+    // The first time: useful Zotero choices in an empty list.
+    if (z.installed && addDefaultsOnce()) say("Gestures: Circle saves to Zotero, Flick right adds to the reading shelf, Flick left opens the bookshelf. Change them in ✋ Gestures.");
     renderStatus();
   });
   try {
@@ -161,7 +173,13 @@ async function connect({ fresh = false } = {}) {
           displayInfo = i;
           renderPanel();
         }
+        // The phone's gesture names: new gestures show in the list before their first use.
+        if (i.name === "Phone" && rememberPhoneGestures(i)) {
+          renderPanel();
+          announce();
+        }
       },
+      onApp,
     });
   } catch (e) {
     say("Gestures: could not connect the relay: " + e.message, "error");
@@ -184,7 +202,7 @@ window.addEventListener("gesture-map-changed", () => {
 // ---------- the Gestures panel ----------
 
 const css = el("link", { rel: "stylesheet", href: new URL("./home-gestures.css", import.meta.url).href });
-document.head.append(css);
+document.head.append(css, el("link", { rel: "stylesheet", href: new URL("./shelf.css", import.meta.url).href }));
 
 const pills = {
   relay: el("span", { class: "sa-pill", "data-state": "warn" }, "Connecting…"),
@@ -279,6 +297,64 @@ document.querySelector("a.gesture-link")?.addEventListener("click", (e) => {
   renderPanel();
   panel.showModal();
 });
+
+// ---------- the bookshelf (from the Zotero extension on this computer) ----------
+
+const shelfBox = el("div", { class: "shelf-box" });
+const shelfNote = el("p", { class: "sa-muted" });
+const shelfSearch = el("input", { type: "search", placeholder: "Search the shelf and your Zotero library", class: "sa-search" });
+const shelfPanel = el("dialog", { id: "saShelf", "aria-label": "Bookshelf" },
+  el("div", { class: "sa-head" },
+    el("h2", {}, "📚 Bookshelf"),
+    el("button", { type: "button", class: "sa-close", "aria-label": "Close", onclick: () => shelfPanel.close() }, "✕")),
+  shelfSearch, shelfNote, shelfBox);
+document.body.append(shelfPanel);
+
+let shelfData = null;
+async function loadShelf(query = shelfSearch.value.trim()) {
+  const r = await askZotero("sharpaxe:shelf", { query });
+  if (!r.installed) {
+    shelfData = null;
+    shelfNote.textContent = "The bookshelf is kept by the Zotero extension. Install it in this Chrome to see your reading shelf and your Zotero library here.";
+    shelfBox.replaceChildren();
+    return;
+  }
+  if (!r.ok) {
+    shelfNote.textContent = r.error === "Unknown message" ? "Update the Zotero extension (version 0.17 or later) to see the bookshelf here." : r.error || "The extension did not answer.";
+    return;
+  }
+  shelfNote.textContent = "";
+  shelfData = r.data;
+  drawShelf();
+}
+function drawShelf() {
+  renderShelf(shelfBox, shelfData, {
+    open: (url) => window.open(url, "_blank", "noopener"),
+    action: async (url, op) => {
+      await askZotero("sharpaxe:shelfAction", { url, op });
+      loadShelf();
+    },
+  });
+}
+let searchTimer = 0;
+shelfSearch.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => loadShelf(), 300);
+});
+
+// A "📚 Bookshelf" button next to "✋ Gestures" in the top bar.
+const gestureBtn = document.querySelector("a.gesture-link");
+if (gestureBtn) {
+  const shelfBtn = el("a", { class: gestureBtn.className.replace("gesture-link", "shelf-link"), href: "#", title: "Your reading shelf and your Zotero library" },
+    el("span", { "aria-hidden": "true" }, "📚"), el("span", { class: "shelf-link-text" }, "Bookshelf"));
+  shelfBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    renderShelf(shelfBox, shelfData, { open: () => {}, action: () => {} });
+    shelfPanel.showModal();
+    loadShelf();
+  });
+  gestureBtn.before(shelfBtn);
+}
 
 window.sharpAxeGestures = { runSharpAxe, open: () => panel.showModal(), get room() { return room; } }; // for tests
 

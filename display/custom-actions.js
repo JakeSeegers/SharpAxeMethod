@@ -29,6 +29,11 @@ export const SHARPAXE_COMMANDS = {
   open_home: "Open the home list",
 };
 
+// Actions the phone does itself.
+export const PHONE_COMMANDS = {
+  open_shelf: "Open the bookshelf on the phone",
+};
+
 export const ACTION_TYPES = {
   undo: { label: "Undo", fields: [] },
   none: { label: "Do nothing", fields: [] },
@@ -110,6 +115,10 @@ export const ACTION_TYPES = {
   sharpaxe: {
     label: "Sharp Axe app",
     fields: [{ key: "command", label: "Command", type: "select", options: Object.keys(SHARPAXE_COMMANDS), labels: SHARPAXE_COMMANDS, default: "complete_task" }],
+  },
+  phone: {
+    label: "Phone",
+    fields: [{ key: "command", label: "Command", type: "select", options: Object.keys(PHONE_COMMANDS), labels: PHONE_COMMANDS, default: "open_shelf" }],
   },
   zotero: {
     label: "Zotero extension (Chrome)",
@@ -201,6 +210,7 @@ export function describeAction(a, moduleActions = {}) {
     case "wait": return `Wait ${n.ms} ms`;
     case "zotero": return `Zotero: ${ZOTERO_COMMANDS[n.command] || n.command}`;
     case "sharpaxe": return `Sharp Axe: ${SHARPAXE_COMMANDS[n.command] || n.command}`;
+    case "phone": return `Phone: ${PHONE_COMMANDS[n.command] || n.command}`;
     default: return ACTION_TYPES[n.type]?.label || n.type;
   }
 }

@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#2f6f4f" />
   <title>Gesture phone</title>
   <link rel="stylesheet" href="../shared/base.css" />
+  <link rel="stylesheet" href="../shared/shelf.css" />
   <link rel="stylesheet" href="phone.css" />
 </head>
 <body>
@@ -33,6 +34,7 @@
       <div class="tabs" role="tablist">
         <button role="tab" id="tabUse" aria-selected="true">Use</button>
         <button role="tab" id="tabTrain" aria-selected="false">Train</button>
+        <button role="tab" id="tabShelf" aria-selected="false">📚 Shelf</button>
       </div>
 
       <div id="trainBar" class="panel stack" hidden>
@@ -47,6 +49,15 @@
           </span>
         </div>
       </div>
+
+      <section id="shelfPanel" class="panel stack" hidden>
+        <div class="row">
+          <input id="shelfSearch" type="search" placeholder="Search your Zotero library" autocomplete="off" />
+          <button id="shelfRefresh" class="quiet">Refresh</button>
+        </div>
+        <p id="shelfNote" class="small muted"></p>
+        <div id="shelfBox"></div>
+      </section>
 
       <div id="holdArea" class="hold" role="button" aria-label="Hold to gesture" tabindex="0">
         <span id="holdLabel">Hold to gesture</span>
