@@ -215,8 +215,14 @@ async function editGesture(g) {
   const oldKey = old ? Object.keys(profile.keys || {}).find((k) => same(profile.keys[k], old)) ?? null : null;
   const r = await openActionEditor({ title: `${label(g)} (${g})`, action: old, key: oldKey, moduleActions: mod?.actions || {} });
   if (!r) return;
+  // A key cannot reach the Zotero extension: a Zotero action gets no key, and the old key keeps its action.
+  const toZotero = normalizeAction(r.action, mod?.actions || {})?.type === "zotero";
   updateProfile((p) => {
     p.keys ||= {};
+    if (toZotero) {
+      p.gestures[g] = r.action;
+      return;
+    }
     if (oldKey) delete p.keys[oldKey];
     if (r.action === null) delete p.gestures[g];
     else {
@@ -509,7 +515,7 @@ function onPeers(roles, peers = []) {
   const zotero = peers.some((p) => p.name === ZOTERO_NAME);
   if (n > phonesBefore || (zotero && !zoteroHere)) announce(); // a phone or the extension joined: send the gesture map
   zoteroHere = zotero;
-  setPill($("#zoteroPill"), zotero ? "ok" : "idle", zotero ? "Zotero extension connected" : "Zotero extension: not in this room");
+  setPill($("#zoteroPill"), zotero ? "ok" : "idle", zotero ? "Zotero extension connected" : "Zotero extension: not here (select to copy the room code)");
   phonesBefore = n;
   setPill($("#phonePill"), n ? "ok" : "warn", n ? "Phone connected" : "Phone: not connected");
   // Hide the QR code when a phone is connected; a button shows it again.
@@ -549,6 +555,16 @@ $("#newRoomBtn").addEventListener("click", async () => {
   if (ok) openRoom({ fresh: true });
 });
 $("#relayPill").addEventListener("click", () => relay?.reconnect());
+// Select the Zotero pill to copy the room code for the extension's Join box.
+$("#zoteroPill").addEventListener("click", async () => {
+  if (zoteroHere) return;
+  try {
+    await navigator.clipboard.writeText(room);
+    toast(`Room code ${room} copied. In the Zotero extension settings, paste it under Join, then select Join.`, "ok", 8000);
+  } catch {
+    toast(`Room code: ${room}. In the Zotero extension settings, type it under Join, then select Join.`, "info", 10000);
+  }
+});
 $("#copyLinkBtn").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(phoneUrl());
