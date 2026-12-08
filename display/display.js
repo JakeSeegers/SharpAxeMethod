@@ -16,6 +16,8 @@ import { getLog, addEntry, markUndone, clearLog, logToCsv, csvToLog } from "./lo
 import { createRunner } from "./action-runner.js";
 import { openActionEditor, keyName } from "./action-editor.js";
 import { describeAction, labelFromId, gestureId, normalizeAction } from "./custom-actions.js";
+import { NAMES, STORAGE_KEY, knownGestures, rememberGesture, gestureLabel, getActions, setAction, whereRuns, zoteroCommands } from "../shared/gesture-map.js";
+import { linkZotero } from "../shared/zotero-link.js";
 
 const MODULES = {
   panels: () => import("./actions/panels.js"),
@@ -25,30 +27,16 @@ const MODULES = {
 };
 const MODULE_LABELS = { panels: "Panels", flashcards: "Flashcards", timer: "Timer", custom: "Custom (no built-in screen)" };
 
-// ---------- gesture names ----------
-// Labels come from the phone (custom gestures), the built-in list, or the id.
+// ---------- gesture names and the one gesture list ----------
+// Names come from the phone (custom gestures), the built-in list, or the id.
+// The one list (shared/gesture-map.js) is for the whole system and every profile.
+// A gesture with no entry there uses the action of the active profile.
 
-function knownGestures() {
-  const base = Object.fromEntries(DEFAULT_GESTURES.map((g) => [g.id, g.label]));
-  return { ...base, ...store.getSetting("knownGestures", {}) };
-}
-function rememberGesture(id, lbl) {
-  const known = store.getSetting("knownGestures", {});
-  const next = lbl || known[id] || labelFromId(id);
-  if (known[id] === next) return false;
-  store.setSetting("knownGestures", { ...known, [id]: next });
-  return true;
-}
-const label = (g) => knownGestures()[g] || labelFromId(g);
+const label = gestureLabel;
 
-// Zotero commands work in every profile: they are kept outside the profiles (gesture -> command id).
-const zoteroGestures = () => store.getSetting("zoteroGestures", {});
-const setZoteroGestures = (m) => store.setSetting("zoteroGestures", m);
-
-/** What a gesture does now: its Zotero command (all profiles), or else the action of the active profile. */
+/** What a gesture does now: its entry in the one list, or else the action of the active profile. */
 function gestureAction(g) {
-  const z = zoteroGestures()[g];
-  return z ? { type: "zotero", command: z } : profile?.gestures[g];
+  return getActions()[g] ?? profile?.gestures[g];
 }
 
 // ---------- profiles ----------
@@ -202,7 +190,7 @@ function renderMapping() {
   const ids = [...new Set([...Object.keys(profile.gestures), ...Object.keys(knownGestures())])];
   const rows = ids.map((g) => {
     const a = gestureAction(g);
-    const everywhere = !!zoteroGestures()[g];
+    const everywhere = g in getActions();
     return el("tr", { class: a ? "" : "unmapped" },
       el("td", {}, label(g)),
       el("td", {}, a ? describeAction(a, mod?.actions || {}) : el("span", { class: "muted" }, "no action"),
@@ -223,22 +211,17 @@ function renderMapping() {
 }
 
 async function editGesture(g) {
-  const old = gestureAction(g) ?? null;
-  const wasZotero = !!zoteroCommand(g);
+  const inList = g in getActions();
   const own = profile.gestures[g] ?? null;
-  const oldKey = own && !wasZotero ? Object.keys(profile.keys || {}).find((k) => same(profile.keys[k], own)) ?? null : null;
-  const r = await openActionEditor({ title: `${label(g)} (${g})`, action: old, key: wasZotero ? undefined : oldKey, moduleActions: mod?.actions || {} });
+  const oldKey = !inList && own ? Object.keys(profile.keys || {}).find((k) => same(profile.keys[k], own)) ?? null : null;
+  const r = await openActionEditor({ title: `${label(g)} (${g})`, action: gestureAction(g) ?? null, key: inList ? undefined : oldKey, moduleActions: mod?.actions || {} });
   if (!r) return;
-  const z = normalizeAction(r.action, mod?.actions || {});
-  const all = { ...zoteroGestures() };
-  delete all[g];
-  // A Zotero command is for every profile. A key cannot reach the extension, so the profile's own action and key stay.
-  if (z?.type === "zotero") all[g] = z.command;
-  setZoteroGestures(all);
-  const ownIsZotero = normalizeAction(own, mod?.actions || {})?.type === "zotero";
-  if (z?.type === "zotero" || (wasZotero && !ownIsZotero && r.action === null)) {
-    if (ownIsZotero) updateProfile((p) => void delete p.gestures[g]); // move an older one-profile Zotero action out
-    else renderMapping();
+  // The one list (all profiles): a gesture that is in it, and Sharp Axe / Zotero actions (they are not profile actions).
+  // "Remove action" takes it out of the list: the profile's own action then works again.
+  const where = whereRuns(r.action, mod?.actions || {});
+  if (inList || where === "zotero" || where === "home") {
+    setAction(g, r.action);
+    renderMapping();
     return;
   }
   updateProfile((p) => {
@@ -403,17 +386,26 @@ export function handleGesture(event) {
   const action = gestureAction(event.gesture);
   const text = action ? describeAction(action, mod.actions) : "";
   const logId = addEntry({ ...event, profile: profile.id, action: text });
+  const where = whereRuns(action, mod.actions);
+  const inList = event.gesture in getActions();
+  // Tell the phone what happened (it shows this under "Delivered").
+  const tell = (ok, t) => event.id && relay?.sendResult({ id: event.id, ok, name: DISPLAY_NAME, text: t });
   if (!action) {
-    showOverlay(`${ev.label}: no action in ${profile.label}. Select Edit in the gesture map.`, event.confidence, true);
+    showOverlay(`${ev.label}: no action. Choose one in Sharp Axe: Gestures, or with Edit here.`, event.confidence, true);
+    if (!homeHere) tell(false, `no action for this gesture in ${profile.label}`);
+  } else if (where === "zotero") {
+    showOverlay(`${ev.label} → ${text}`, event.confidence); // the extension does it and answers
+    if (!zoteroHere) tell(false, "the Zotero extension is not connected. Open Sharp Axe in the Chrome that has the extension.");
+  } else if (where === "home") {
+    showOverlay(`${ev.label} → ${text}`, event.confidence); // the Sharp Axe page does it and answers
+    if (!homeHere) tell(false, "open the Sharp Axe page to do this.");
+  } else if (where === "any" && inList && homeHere) {
+    showOverlay(`${ev.label} → ${text}`, event.confidence); // the Sharp Axe page does it once, for all
   } else {
     showOverlay(`${ev.label} → ${text}`, event.confidence);
     runAction(action, event.source, logId, ev);
+    tell(true, `${text} (${profile.label})`);
   }
-  // Tell the phone what happened (it shows this under "Delivered").
-  // A Zotero command: the extension tells the phone the result.
-  if (zoteroCommand(event.gesture)) {
-    if (event.id && !zoteroHere) relay?.sendResult({ id: event.id, ok: false, name: DISPLAY_NAME, text: "the Zotero extension is not in this room. In its settings, join this room code." });
-  } else if (event.id) relay?.sendResult({ id: event.id, ok: !!action, name: DISPLAY_NAME, text: action ? `${text} (${profile.label})` : `no action for this gesture in ${profile.label}` });
   renderLog();
   cloudUi.refresh();
 }
@@ -504,42 +496,39 @@ function onRelayStatus(status, detail) {
 
 const DISPLAY_NAME = "Display page";
 
-const ZOTERO_NAME = "Zotero extension";
 let zoteroHere = false; // the Zotero extension is in this room
-
-/** The Zotero command of a gesture in the active profile, or "". */
-function zoteroCommand(gesture) {
-  const all = zoteroGestures()[gesture];
-  if (all) return all;
-  const n = normalizeAction(profile?.gestures[gesture], mod?.actions || {});
-  return n?.type === "zotero" ? n.command : ""; // from an older version: in one profile only
-}
+let homeHere = false; // the main Sharp Axe page is in this room
 
 /**
- * Send this page's name and what each gesture does in the active profile.
- * The phone shows the list. The Zotero extension takes its commands from "zotero":
- * so one gesture map, on this page, controls the whole system.
+ * Send this page's name and its gesture list. With the Sharp Axe page in the room, it lists
+ * the one list, and this page lists only the gestures that use a profile action.
+ * The Zotero extension takes its commands from "zotero".
  */
 function announce() {
   if (!relay || !profile || !mod) return;
-  const zotero = {};
-  const commands = Object.entries(knownGestures()).map(([gesture, lbl]) => {
-    const action = gestureAction(gesture);
-    if (zoteroCommand(gesture)) zotero[gesture] = zoteroCommand(gesture);
-    return { gesture, label: lbl, action: action ? describeAction(action, mod.actions) : "" };
-  });
-  relay.sendInfo({ name: DISPLAY_NAME, commands, zotero });
+  const all = getActions();
+  const commands = Object.entries(knownGestures())
+    .filter(([g]) => !(homeHere && g in all))
+    .map(([gesture, lbl]) => {
+      const action = gestureAction(gesture);
+      return { gesture, label: lbl, action: action ? describeAction(action, mod.actions) : "" };
+    });
+  relay.sendInfo({ name: DISPLAY_NAME, commands, zotero: zoteroCommands(all) });
 }
 
 let phonesBefore = 0;
 function onPeers(roles, peers = []) {
   const n = roles.filter((r) => r === "phone").length;
-  const zotero = peers.some((p) => p.name === ZOTERO_NAME);
-  if (n > phonesBefore || (zotero && !zoteroHere)) announce(); // a phone or the extension joined: send the gesture map
+  const zotero = peers.some((p) => p.name === NAMES.zotero);
+  const home = peers.some((p) => p.name === NAMES.home);
+  const changed = n > phonesBefore || (zotero && !zoteroHere) || home !== homeHere;
   zoteroHere = zotero;
-  setPill($("#zoteroPill"), zotero ? "ok" : "idle", zotero ? "Zotero extension connected" : "Zotero extension: not here (select to copy the room code)");
+  homeHere = home;
+  if (changed) announce(); // a phone, the extension or the Sharp Axe page came or went: send the list
+  setPill($("#zoteroPill"), zotero ? "ok" : "idle", zotero ? "Zotero ✓" : "Zotero: not connected");
+  setPill($("#homePill"), home ? "ok" : "idle", home ? "Sharp Axe ✓" : "Sharp Axe: closed");
   phonesBefore = n;
-  setPill($("#phonePill"), n ? "ok" : "warn", n ? "Phone connected" : "Phone: not connected");
+  setPill($("#phonePill"), n ? "ok" : "warn", n ? "Phone ✓" : "Phone: not connected");
   // Hide the QR code when a phone is connected; a button shows it again.
   $("#pairBox").hidden = n > 0;
   $("#togglePairBtn").hidden = n === 0;
@@ -557,6 +546,7 @@ async function openRoom({ fresh = false } = {}) {
   room = !fresh && isValidRoom(saved) ? saved : makeRoomCode();
   store.setSetting("displayRoom", room);
   renderQr();
+  linkZotero(room); // the Zotero extension joins this room by itself
   setPill($("#phonePill"), "warn", "Phone: not connected");
   try {
     relay = await connectRelay({ room, role: "display", name: DISPLAY_NAME, onGesture: handleGesture, onStatus: (s, d) => {
@@ -577,16 +567,6 @@ $("#newRoomBtn").addEventListener("click", async () => {
   if (ok) openRoom({ fresh: true });
 });
 $("#relayPill").addEventListener("click", () => relay?.reconnect());
-// Select the Zotero pill to copy the room code for the extension's Join box.
-$("#zoteroPill").addEventListener("click", async () => {
-  if (zoteroHere) return;
-  try {
-    await navigator.clipboard.writeText(room);
-    toast(`Room code ${room} copied. In the Zotero extension settings, paste it under Join, then select Join.`, "ok", 8000);
-  } catch {
-    toast(`Room code: ${room}. In the Zotero extension settings, type it under Join, then select Join.`, "info", 10000);
-  }
-});
 $("#copyLinkBtn").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(phoneUrl());
@@ -649,3 +629,9 @@ renderSecrets();
 openRoom();
 // Keep the PC screen on while this page is visible (a sleeping PC drops the connection).
 keepScreenAwake();
+
+// The one list or the room changed in another tab (the main Sharp Axe page).
+window.addEventListener("storage", (e) => {
+  if (e.key === STORAGE_KEY) renderMapping();
+  if (e.key === "gesture.setting.displayRoom" && isValidRoom(store.getSetting("displayRoom", "")) && store.getSetting("displayRoom", "") !== room) openRoom();
+});

@@ -1,0 +1,294 @@
+// The main Sharp Axe page as the home of the gesture system.
+//
+// - Joins the Sharp Axe room by itself (the same room as the display page on this computer).
+// - Links the Zotero Chrome extension to the room, with no code to type.
+// - Does the "Sharp Axe app" actions and the general actions (message, speak, webhook, ...).
+// - The Gestures panel: pair the phone (one QR code), see what is connected, and choose
+//   what each gesture does, for the whole system.
+//
+// The to-do app is a classic script in index.html. Its functions and state (state, timer,
+// triageList, completeTask, goTo, ...) are globals, so this module can call them.
+
+import qrcode from "../vendor/qrcode.mjs";
+import { connectRelay, makeRoomCode, isValidRoom, relayKind } from "./relay.js";
+import { statusText } from "./relay-status.js";
+import * as store from "./store.js";
+import { el } from "./ui.js";
+import { openActionEditor } from "../display/action-editor.js";
+import { createRunner } from "../display/action-runner.js";
+import { describeAction } from "../display/custom-actions.js";
+import { NAMES, STORAGE_KEY, knownGestures, rememberGesture, gestureLabel, getActions, setAction, whereRuns, zoteroCommands, listForPhone } from "./gesture-map.js";
+import { linkZotero } from "./zotero-link.js";
+
+const ROOM_KEY = "displayRoom"; // shared with the display page (same site, same browser)
+
+let relay = null;
+let room = null;
+let status = "connecting";
+let peers = []; // [{ role, name }]
+let displayInfo = null; // the display page's list (its profile actions)
+let zotero = { installed: false };
+
+const say = (text, kind = "success") => (typeof window.toast === "function" ? window.toast(text, kind) : console.log(text));
+const has = (name) => peers.some((p) => p.name === name);
+const phones = () => peers.filter((p) => p.role === "phone").length;
+
+// ---------- Sharp Axe app actions ----------
+
+/** Do one Sharp Axe command. Returns { ok, text } for the phone. */
+function runSharpAxe(command) {
+  try {
+    switch (command) {
+      case "complete_task": {
+        const t = triageList()[0];
+        if (!t) return { ok: false, text: "There is no open task." };
+        return completeTask(t) ? { ok: true, text: `Done: “${t.text}”` } : { ok: false, text: `“${t.text}” waits on another task.` };
+      }
+      case "next_task": {
+        const list = triageList();
+        if (list.length < 2) return { ok: false, text: "There is no next task." };
+        moveInOrder(list[0].id, list.length - 1);
+        return { ok: true, text: `Now: “${triageList()[0].text}”` };
+      }
+      case "timer_toggle":
+        toggleTimer();
+        return { ok: true, text: timer.running ? "Focus timer started" : "Focus timer paused" };
+      case "timer_reset":
+        resetTimer();
+        return { ok: true, text: "Focus timer reset" };
+      case "next_step":
+      case "previous_step":
+        goTo(state.phase + (command === "next_step" ? 1 : -1));
+        return { ok: true, text: `Step: ${PHASES[state.phase].title}` };
+      case "open_focus": {
+        goTo(PHASES.findIndex((p) => p.id === "triage"));
+        const t = triageList()[0];
+        return { ok: true, text: t ? `Focus: “${t.text}”` : "Focus step" };
+      }
+      case "open_home":
+        openHome();
+        return { ok: true, text: "Home list" };
+      default:
+        return { ok: false, text: `Unknown Sharp Axe command "${command}".` };
+    }
+  } catch (e) {
+    return { ok: false, text: `Sharp Axe could not do this: ${e.message}` };
+  }
+}
+
+const runner = createRunner({
+  module: () => null,
+  profile: () => null,
+  switchProfile: async () => {},
+  relay: () => relay,
+  counters: () => store.load("counters", {}),
+  setCounters: (c) => store.save("counters", c),
+  secrets: () => store.load("secrets", {}),
+  message: (text) => say(text),
+  toast: (text, kind) => say(text, kind === "error" || kind === "warn" ? "error" : "success"),
+  undo: () => {},
+  sharpaxe: () => {}, // Sharp Axe commands are done in onGesture (they send a result)
+});
+
+// ---------- gestures from the phone ----------
+
+function result(event, ok, text) {
+  if (event.id) relay?.sendResult({ id: event.id, ok, name: NAMES.home, text });
+}
+
+function onGesture(event) {
+  if (rememberGesture(event.gesture, event.label)) renderPanel();
+  const action = getActions()[event.gesture];
+  if (!action) {
+    // The display page's profile can have an action for it. Without the display page: say so.
+    if (!has(NAMES.display)) result(event, false, "no action for this gesture. Choose one in Sharp Axe: Gestures.");
+    return;
+  }
+  const where = whereRuns(action);
+  if (where === "home") {
+    const r = runSharpAxe(action.command ?? action);
+    result(event, r.ok, r.text);
+  } else if (where === "any") {
+    runner.run(action, { ...event, label: gestureLabel(event.gesture) });
+    result(event, true, describeAction(action, {}));
+  } else if (where === "display" && !has(NAMES.display)) {
+    result(event, false, "this action is on the display page, and it is not open.");
+  }
+  // "zotero": the extension does it and answers. "display": the display page does it.
+}
+
+/** Send the phone (and the extension) the one gesture list. */
+function announce() {
+  relay?.sendInfo({ name: NAMES.home, commands: listForPhone(), zotero: zoteroCommands() });
+}
+
+// ---------- connection ----------
+
+async function connect({ fresh = false } = {}) {
+  connecting = true;
+  relay?.close();
+  const saved = store.getSetting(ROOM_KEY, "");
+  room = !fresh && isValidRoom(saved) ? saved : makeRoomCode();
+  store.setSetting(ROOM_KEY, room);
+  peers = [];
+  renderPanel();
+  linkZotero(room).then((z) => {
+    zotero = z;
+    renderStatus();
+  });
+  try {
+    relay = await connectRelay({
+      room,
+      role: "display", // the phone looks for receivers with the role "display"
+      name: NAMES.home,
+      onGesture,
+      onStatus: (s, d) => {
+        status = s;
+        renderStatus(d);
+        if (s === "connected") announce();
+      },
+      onPeers: (_roles, list) => {
+        const before = peers;
+        peers = list;
+        const joined = list.some((p) => !before.some((b) => b.role === p.role && b.name === p.name));
+        if (joined) announce(); // a phone, the display page or the extension joined
+        if (!has(NAMES.display)) displayInfo = null;
+        renderStatus();
+        renderPanel();
+      },
+      onInfo: (i) => {
+        if (i.name === NAMES.display) {
+          displayInfo = i;
+          renderPanel();
+        }
+      },
+    });
+  } catch (e) {
+    say("Gestures: could not connect the relay: " + e.message, "error");
+  }
+}
+
+// The list changed in another tab (the display page) or in this page.
+window.addEventListener("storage", (e) => {
+  if (e.key === STORAGE_KEY) {
+    announce();
+    renderPanel();
+  }
+  if (e.key === "gesture.setting." + ROOM_KEY && store.getSetting(ROOM_KEY, "") !== room) connect();
+});
+window.addEventListener("gesture-map-changed", () => {
+  announce();
+  renderPanel();
+});
+
+// ---------- the Gestures panel ----------
+
+const css = el("link", { rel: "stylesheet", href: new URL("./home-gestures.css", import.meta.url).href });
+document.head.append(css);
+
+const pills = {
+  relay: el("span", { class: "sa-pill", "data-state": "warn" }, "Connecting…"),
+  phone: el("span", { class: "sa-pill" }, "Phone"),
+  display: el("span", { class: "sa-pill" }, "Display page"),
+  zotero: el("span", { class: "sa-pill" }, "Zotero"),
+};
+const qrBox = el("div", { class: "sa-qr", "aria-label": "QR code for the phone" });
+const roomText = el("code", {});
+const pairBox = el("details", { class: "sa-pair" },
+  el("summary", {}, "Pair your phone"),
+  el("div", { class: "sa-pair-body" },
+    qrBox,
+    el("div", {},
+      el("p", {}, "Scan this code with your phone camera, then select ", el("b", {}, "Start"), ". You do this once: after that the phone connects by itself."),
+      el("p", { class: "sa-muted" }, "Room code: ", roomText),
+      el("p", {},
+        el("button", { type: "button", onclick: () => navigator.clipboard?.writeText(phoneUrl()).then(() => say("Phone link copied.")) }, "Copy phone link"), " ",
+        el("button", { type: "button", onclick: () => confirm("Make a new room code? The phone must then scan the new code.") && connect({ fresh: true }) }, "New room code")))));
+const listBody = el("tbody", {});
+const panel = el("dialog", { id: "saGestures", "aria-label": "Gestures" },
+  el("div", { class: "sa-head" },
+    el("h2", {}, "✋ Gestures"),
+    el("button", { type: "button", class: "sa-close", "aria-label": "Close", onclick: () => panel.close() }, "✕")),
+  el("p", { class: "sa-pills" }, pills.relay, pills.phone, pills.display, pills.zotero),
+  pairBox,
+  el("h3", {}, "What each gesture does"),
+  el("p", { class: "sa-muted" }, "One list for everything: Sharp Axe, the display page and Zotero. A choice works everywhere, in every display profile. New gestures: add and train them on the phone (Train tab)."),
+  el("table", { class: "sa-list" }, listBody),
+  el("p", { class: "sa-muted" },
+    el("a", { href: "display/", target: "_blank" }, "Open the display page"), " (an extra screen: panels, flashcards, timer) · ",
+    el("a", { href: "gestures/", target: "_blank" }, "How gestures work")));
+document.body.append(panel);
+
+function phoneUrl() {
+  return new URL("phone/?room=" + encodeURIComponent(room), location.href).href;
+}
+
+function setPill(p, state, text, title = "") {
+  p.dataset.state = state;
+  p.textContent = text;
+  p.title = title;
+}
+
+let connecting = false;
+function renderStatus(detail) {
+  if (!connecting) return;
+  const t = statusText(status, detail || {}, relayKind());
+  setPill(pills.relay, t.state, t.text, t.title || "");
+  const n = phones();
+  setPill(pills.phone, n ? "ok" : "warn", n ? "Phone ✓" : "Phone: not connected");
+  setPill(pills.display, has(NAMES.display) ? "ok" : "idle", has(NAMES.display) ? "Display page ✓" : "Display page: closed");
+  const zHere = has(NAMES.zotero);
+  setPill(pills.zotero, zHere ? "ok" : zotero.installed ? "warn" : "idle",
+    zHere ? "Zotero ✓" : zotero.installed ? (zotero.enabled === false ? "Zotero: gestures off" : "Zotero: connecting…") : "Zotero: not in this Chrome",
+    zotero.installed ? `Zotero extension ${zotero.version || ""}` : "Install the Zotero extension in this Chrome to save pages with gestures.");
+  // The button in the top bar shows the phone status.
+  const btn = document.querySelector("a.gesture-link");
+  if (btn) btn.dataset.state = n ? "ok" : "";
+  pairBox.open = n === 0;
+}
+
+function renderPanel() {
+  if (!room) return;
+  roomText.textContent = room;
+  const qr = qrcode(0, "M");
+  qr.addData(phoneUrl());
+  qr.make();
+  qrBox.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  const all = getActions();
+  const fromDisplay = new Map((displayInfo?.commands || []).map((c) => [c.gesture, c.action]));
+  listBody.replaceChildren(...Object.keys(knownGestures()).map((g) => {
+    const a = all[g];
+    const text = a ? describeAction(a, {}) : fromDisplay.get(g) ? `Display page: ${fromDisplay.get(g)}` : "nothing";
+    return el("tr", { class: a ? "" : "sa-none" },
+      el("td", {}, gestureLabel(g)),
+      el("td", {}, text),
+      el("td", {}, el("button", { type: "button", onclick: () => edit(g) }, "Edit")));
+  }));
+  renderStatus();
+}
+
+async function edit(g) {
+  const r = await openActionEditor({ title: gestureLabel(g), action: getActions()[g] ?? null, moduleActions: {} });
+  if (!r) return;
+  setAction(g, r.action);
+}
+
+// The ✋ Gestures button opens the panel (without this module it links to the help page).
+document.querySelector("a.gesture-link")?.addEventListener("click", (e) => {
+  e.preventDefault();
+  renderPanel();
+  panel.showModal();
+});
+
+window.sharpAxeGestures = { runSharpAxe, open: () => panel.showModal(), get room() { return room; } }; // for tests
+
+// Only one Sharp Axe tab joins the room: two tabs would do each gesture twice.
+// The lock is free again when that tab closes, and the next open tab takes over.
+if (navigator.locks?.request) {
+  setPill(pills.relay, "idle", "Gestures run in another Sharp Axe tab");
+  room = store.getSetting(ROOM_KEY, "") || null;
+  renderPanel();
+  navigator.locks.request("sharp-axe-gesture-home", () => new Promise(() => connect()));
+} else {
+  connect();
+}

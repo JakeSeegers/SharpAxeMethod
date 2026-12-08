@@ -120,6 +120,9 @@ export function createRunner(ctx) {
       case "none":
       case "zotero": // the Zotero extension does this one
         return null;
+      case "sharpaxe": // the main Sharp Axe page does this one (ctx.sharpaxe exists only there)
+        ctx.sharpaxe?.(a.command, event);
+        return null;
       case "message":
         ctx.message(fill(a.text, event), Number(a.seconds) || 3);
         return null;

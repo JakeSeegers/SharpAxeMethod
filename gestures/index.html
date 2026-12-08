@@ -35,54 +35,40 @@
   <p class="lead">Hold your phone, do a gesture, and your computer does an action. The phone recognizes the gesture itself and sends only its name.</p>
 
   <div class="flow" aria-label="How the parts connect">
-    <span class="box">📱 Phone page</span> → <span>gesture name</span> → <span class="box">🖥️ Display page</span> <span>or</span> <span class="box">🧩 Zotero extension</span>
+    <span class="box">📱 Phone</span> → <span class="box">🪓 Sharp Axe</span> <span>+</span> <span class="box">🧩 Zotero (Chrome)</span> <span>+</span> <span class="box">🖥️ Display page (optional)</span>
   </div>
+  <p>These are parts of one app. They connect by themselves, and one gesture list controls all of them.</p>
 
   <div class="steps">
     <section class="panel step">
-      <h2>Open the phone page on your phone</h2>
-      <div class="qr-row">
-        <div id="qr" aria-label="QR code for the phone page"></div>
-        <div>
-          <p>Scan this code with your phone, or open <a href="../phone/">the phone page</a>.
-             The first time, train your gestures on the <b>Train</b> tab (about 25 examples of each).</p>
-          <a class="button" href="../phone/">Open the phone page</a>
-        </div>
-      </div>
+      <h2>Open Sharp Axe and select ✋ Gestures</h2>
+      <p>The Gestures panel shows what is connected (<b>Phone ✓</b>, <b>Zotero ✓</b>, <b>Display page ✓</b>), the QR code for the phone,
+         and the one list of what each gesture does.</p>
+      <a class="button" href="../">Open Sharp Axe</a>
     </section>
 
     <section class="panel step">
-      <h2>Choose what the gestures control (the receiver)</h2>
-      <div class="choices">
-        <div class="choice">
-          <h3>🖥️ Display page</h3>
-          <ul>
-            <li>Panels, flashcards and a timer</li>
-            <li>Your own actions: messages, counters, speech, sounds</li>
-            <li>Webhooks to other services (IFTTT, Home Assistant, …)</li>
-          </ul>
-          <a class="button secondary" href="../display/">Open the display page</a>
-        </div>
-        <div class="choice">
-          <h3>🧩 Zotero extension (Chrome)</h3>
-          <ul>
-            <li>Save the open page to Zotero (look up, AI, save)</li>
-            <li>Add the open page to your reading shelf</li>
-            <li>Open your bookshelf or your Zotero web library</li>
-          </ul>
-          <p class="small">In the extension settings, go to <b>Gestures from your phone</b> and turn it on.
-            The extension is in <a href="https://github.com/JakeSeegers/ohm-zotero-chrome">ohm-zotero-chrome</a> (see GESTURES.md there).</p>
-        </div>
-      </div>
+      <h2>Pair the phone once</h2>
+      <p>In the Gestures panel, scan the QR code with your phone camera, then select <b>Start</b>.
+         After that, the phone connects by itself. The first time, train your gestures on the phone's <b>Train</b> tab (about 25 examples of each).</p>
     </section>
 
     <section class="panel step">
-      <h2>Pair: scan the receiver's QR code with the phone</h2>
-      <p>The display page shows its QR code at the top left. The Zotero extension shows its QR code in its settings.
-         After you scan it, select <b>Start</b> on the phone.</p>
-      <p>The phone then shows <b>Connected to Display page</b> or <b>Connected to Zotero extension</b>, and a list of
-         <b>what each gesture does</b> there. The receiver shows <b>Phone connected</b>.</p>
-      <p class="small">The phone is in one room at a time. To change the receiver, scan the other receiver's QR code.</p>
+      <h2>Choose what each gesture does</h2>
+      <p>In the Gestures panel, select <b>Edit</b> on a gesture and choose an action. One list, for everything:</p>
+      <ul>
+        <li><b>Sharp Axe app:</b> complete the current task, skip to the next task, start or pause the focus timer, next or previous step.</li>
+        <li><b>Zotero extension (Chrome):</b> save the open page to Zotero (look up, AI, save, skip duplicates), add it to your reading shelf, open the bookshelf or your Zotero web library.</li>
+        <li><b>General:</b> show a message, speak, play a sound, counters, webhooks to other services (IFTTT, Home Assistant, …).</li>
+      </ul>
+      <p class="small">A choice works everywhere, in every display profile. The display page's profile actions (panels, flashcards, timer) are used only for gestures that have no choice in the list.</p>
+    </section>
+
+    <section class="panel step">
+      <h2>The Zotero extension links by itself</h2>
+      <p>Install the extension in Chrome (<a href="https://github.com/JakeSeegers/ohm-zotero-chrome">ohm-zotero-chrome</a>), then open Sharp Axe in the same Chrome once.
+         The extension joins by itself: there is no code to type. After that, it stays connected while you read, also when Sharp Axe is closed.</p>
+      <p class="small">A Zotero action is done on the web page in front in Chrome. If a Sharp Axe page is in front, it is done on the web page you used last.</p>
     </section>
 
     <section class="panel step">
@@ -90,27 +76,19 @@
       <ol>
         <li>On the phone, press and hold the large area.</li>
         <li>Do one gesture, then release.</li>
-        <li>The phone shows <b>Delivered</b>, and then what the receiver did, for example <i>Zotero extension: Saved to Zotero: “Title”</i>.</li>
+        <li>The phone shows <b>Delivered</b>, and then what happened, for example <i>Zotero extension: Saved to Zotero: “Title”</i> or <i>Sharp Axe: Focus timer started</i>.</li>
       </ol>
-      <p class="small">For the Zotero extension, the action is on the page that is in front in Chrome.</p>
     </section>
   </div>
 
   <h2>If something does not work</h2>
   <table>
     <tr><th>The phone shows</th><th>Do this</th></tr>
-    <tr><td>Receiver: not found</td><td>Open the receiver (display page, or turn on gestures in the extension), then scan its QR code again.</td></tr>
+    <tr><td>Receiver: not found</td><td>Open Sharp Axe on your computer. If the phone was paired before a new room code was made, scan the QR code in ✋ Gestures again.</td></tr>
     <tr><td>Reconnecting…</td><td>Wait. It connects again by itself. Select the pill to try at once.</td></tr>
-    <tr><td>Not delivered</td><td>The receiver did not confirm the gesture. Check that the receiver is open and connected.</td></tr>
+    <tr><td>Not delivered</td><td>Nothing on the computer confirmed the gesture. Check that Sharp Axe is open and shows <b>Relay connected</b>.</td></tr>
     <tr><td>Below the confidence threshold</td><td>Record more examples of that gesture on the Train tab.</td></tr>
+    <tr><td>“the Zotero extension is not connected”</td><td>Open Sharp Axe in the Chrome that has the extension. The panel must show <b>Zotero ✓</b>.</td></tr>
   </table>
-
-  <script type="module">
-    import qrcode from "../vendor/qrcode.mjs";
-    const qr = qrcode(0, "M");
-    qr.addData(new URL("../phone/", location.href).href);
-    qr.make();
-    document.getElementById("qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
-  </script>
 </body>
 </html>

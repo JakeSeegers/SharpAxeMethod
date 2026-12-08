@@ -17,6 +17,18 @@ export const ZOTERO_COMMANDS = {
   open_zotero: "Open the Zotero web library",
 };
 
+// Actions of the main Sharp Axe page. The Sharp Axe page does them when it is open.
+export const SHARPAXE_COMMANDS = {
+  complete_task: "Complete the current task",
+  next_task: "Skip to the next task",
+  timer_toggle: "Start / pause the focus timer",
+  timer_reset: "Reset the focus timer",
+  next_step: "Next step",
+  previous_step: "Previous step",
+  open_focus: "Open the focus step (triage)",
+  open_home: "Open the home list",
+};
+
 export const ACTION_TYPES = {
   undo: { label: "Undo", fields: [] },
   none: { label: "Do nothing", fields: [] },
@@ -95,6 +107,10 @@ export const ACTION_TYPES = {
     ],
   },
   copy: { label: "Copy text", fields: [{ key: "text", label: "Text", type: "textarea", required: true }] },
+  sharpaxe: {
+    label: "Sharp Axe app",
+    fields: [{ key: "command", label: "Command", type: "select", options: Object.keys(SHARPAXE_COMMANDS), labels: SHARPAXE_COMMANDS, default: "complete_task" }],
+  },
   zotero: {
     label: "Zotero extension (Chrome)",
     fields: [{ key: "command", label: "Command", type: "select", options: Object.keys(ZOTERO_COMMANDS), labels: ZOTERO_COMMANDS, default: "save_zotero" }],
@@ -184,6 +200,7 @@ export function describeAction(a, moduleActions = {}) {
     case "copy": return "Copy text";
     case "wait": return `Wait ${n.ms} ms`;
     case "zotero": return `Zotero: ${ZOTERO_COMMANDS[n.command] || n.command}`;
+    case "sharpaxe": return `Sharp Axe: ${SHARPAXE_COMMANDS[n.command] || n.command}`;
     default: return ACTION_TYPES[n.type]?.label || n.type;
   }
 }
