@@ -56,3 +56,11 @@ pre { white-space: pre-wrap; margin: 0; }
 .action-editor .mono, .action-editor textarea { font-family: ui-monospace, monospace; font-size: .85rem; }
 .action-editor .steps { margin: 0; padding-left: 1.4rem; }
 .action-editor .steps li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+
+/* The "Now" card: the current Sharp Axe task and the focus timer */
+.now-head { display: flex; justify-content: space-between; align-items: baseline; }
+.now-timer { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.3rem; }
+.now-timer.running { color: var(--accent); }
+.now-task { font-size: 1.15rem; font-weight: 700; margin: 0; }
+.now-buttons button { flex: 1; }
+#addTaskInput { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: .45rem .6rem; }

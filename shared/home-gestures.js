@@ -124,11 +124,72 @@ function announce() {
   relay?.sendInfo({ name: NAMES.home, ...listInfo() });
 }
 
-/** A change to the list from the phone. */
+// ---------- the phone sees and changes the to-dos ----------
+
+const PHONE_COMMANDS = new Set(["complete_task", "next_task", "timer_toggle", "timer_reset"]);
+
+/** Add a to-do. "plain" text is not read for #tags and !importance (a page title). */
+function makeTask(text, { details = "", plain = false } = {}) {
+  text = String(text || "").trim().slice(0, 300);
+  if (!text) return null;
+  const t = addTask(plain ? "x" : text);
+  if (!t) return null;
+  if (plain) t.text = text;
+  if (details) t.details = String(details).slice(0, 2000);
+  saveState();
+  render();
+  return t;
+}
+
+/** What the phone shows in its "Now" card. */
+function nowState() {
+  const list = triageList();
+  const t = list[0];
+  return {
+    type: "now",
+    task: t ? { id: t.id, text: t.text } : null,
+    open: list.length,
+    timer: { running: timer.running, left: Math.max(0, Math.round(timer.left)), total: timer.total },
+  };
+}
+
+let lastNow = "";
+function sendNow(force = false) {
+  if (!relay || !phones()) return;
+  const s = nowState();
+  // While the timer runs, the phone counts down by itself: send only real changes.
+  const key = JSON.stringify({ ...s, timer: { ...s.timer, left: s.timer.running ? 0 : s.timer.left } });
+  if (!force && key === lastNow) return;
+  lastNow = key;
+  relay.sendApp(s);
+}
+
+let wasRunning = false;
+setInterval(() => {
+  if (typeof timer === "undefined") return;
+  if (wasRunning && !timer.running && timer.left <= 0) relay?.sendApp({ type: "timer_done", text: "Focus timer finished. Stand up, stretch, then keep going or take a break." });
+  wasRunning = timer.running;
+  sendNow();
+}, 1000);
+
+/** A message from the phone. */
 function onApp(m) {
   if (m.type === "map_set" && /^[a-z][a-z0-9_]{0,31}$/.test(m.gesture)) {
     setAction(m.gesture, m.action ?? null); // announces the new list
     say(`${gestureLabel(m.gesture)}: changed on the phone.`);
+  } else if (m.type === "now_get") {
+    sendNow(true);
+  } else if (m.type === "do" && PHONE_COMMANDS.has(m.command)) {
+    const r = runSharpAxe(m.command);
+    say(r.text, r.ok ? "success" : "error");
+    relay?.sendApp({ type: "done", ok: r.ok, text: r.text });
+    sendNow(true);
+  } else if (m.type === "task_add") {
+    const t = makeTask(m.text, { details: m.url || "", plain: !!m.plain });
+    const text = t ? `Added to-do: “${t.text}”` : "Not added: the text is empty.";
+    say(text, t ? "success" : "error");
+    relay?.sendApp({ type: "done", ok: !!t, text });
+    sendNow(true);
   }
 }
 
@@ -164,6 +225,7 @@ async function connect({ fresh = false } = {}) {
         peers = list;
         const joined = list.some((p) => !before.some((b) => b.role === p.role && b.name === p.name));
         if (joined) announce(); // a phone, the display page or the extension joined
+        if (joined) sendNow(true); // a phone: the current task and the timer
         if (!has(NAMES.display)) displayInfo = null;
         renderStatus();
         renderPanel();
@@ -331,8 +393,17 @@ function drawShelf() {
   renderShelf(shelfBox, shelfData, {
     open: (url) => window.open(url, "_blank", "noopener"),
     action: async (url, op) => {
-      await askZotero("sharpaxe:shelfAction", { url, op });
-      loadShelf();
+      if (op === "save_zotero") shelfNote.textContent = "Saving to Zotero… (the page opens in a background tab)";
+      const r = await askZotero("sharpaxe:shelfAction", { url, op });
+      await loadShelf();
+      if (op === "save_zotero") {
+        shelfNote.textContent = r.text || r.error || "";
+        say(r.text || r.error || "Not saved.", r.ok ? "success" : "error");
+      }
+    },
+    task: (title, url) => {
+      const t = makeTask(`Read: ${title}`, { details: url, plain: true });
+      if (t) say(`Added to-do: “${t.text}”`);
     },
   });
 }

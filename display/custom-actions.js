@@ -13,6 +13,7 @@
 export const ZOTERO_COMMANDS = {
   save_zotero: "Save this page to Zotero",
   read_later: "Add this page to the reading shelf",
+  mark_read: "Mark this page as read",
   open_shelf: "Open the bookshelf",
   open_zotero: "Open the Zotero web library",
 };

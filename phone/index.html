@@ -50,6 +50,25 @@
         </div>
       </div>
 
+      <section id="nowPanel" class="panel stack" hidden>
+        <div class="now-head">
+          <span class="small muted">Now in Sharp Axe</span>
+          <span id="nowTimer" class="now-timer">15:00</span>
+        </div>
+        <p id="nowTask" class="now-task">—</p>
+        <p id="nowMore" class="small muted"></p>
+        <div class="row now-buttons">
+          <button id="nowComplete" class="primary">Done ✓</button>
+          <button id="nowNext">Next task</button>
+          <button id="nowTimerBtn">Start timer</button>
+        </div>
+        <form id="addTaskForm" class="row">
+          <input id="addTaskInput" type="text" placeholder="Add a to-do… #tag, !6 for importance" autocomplete="off" />
+          <button type="submit">Add</button>
+        </form>
+      </section>
+      <p id="nowAbsent" class="small muted" hidden>Open Sharp Axe on your computer to see and change your tasks here.</p>
+
       <section id="shelfPanel" class="panel stack" hidden>
         <div class="row">
           <input id="shelfSearch" type="search" placeholder="Search your Zotero library" autocomplete="off" />

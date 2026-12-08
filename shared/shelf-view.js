@@ -33,7 +33,8 @@ function section(title, list, empty) {
  * @param {object} o
  * @param {(url: string) => void} o.open          open a page (on this device)
  * @param {(url: string) => void} [o.openThere]   open a page on the computer (the phone only)
- * @param {(url: string, op: "read"|"unread"|"remove") => void} o.action
+ * @param {(url: string, op: "read"|"unread"|"remove"|"save_zotero") => void} o.action
+ * @param {(title: string, url: string) => void} [o.task]   make a Sharp Axe to-do from a book
  */
 export function renderShelf(box, data, o) {
   if (!data) {
@@ -53,11 +54,14 @@ export function renderShelf(box, data, o) {
     title: b.title, sub: b.site || host(b.url), read: b.read,
     buttons: [...openButtons(b.url),
       btn(b.read ? "Not read" : "Read ✓", () => o.action(b.url, b.read ? "unread" : "read")),
+      btn("Save to Zotero", () => o.action(b.url, "save_zotero")),
+      o.task ? btn("Make a task", () => o.task(b.title || b.url, b.url)) : "",
       btn("Remove", () => o.action(b.url, "remove"), "quiet")],
   });
   const items = (data.items || []).map((it) => book({
     title: it.title, sub: [it.authors, it.year].filter(Boolean).join(", "),
-    buttons: [it.url ? openButtons(it.url) : "", it.web ? btn("In Zotero", () => o.open(it.web)) : ""].flat(),
+    buttons: [it.url ? openButtons(it.url) : "", it.web ? btn("In Zotero", () => o.open(it.web)) : "",
+      o.task ? btn("Make a task", () => o.task(it.title, it.url || it.web || "")) : ""].flat(),
   }));
   box.replaceChildren(
     section("To read", toRead.map(shelfBook), q ? "No match." : "Nothing to read. Add pages with a gesture, or with the extension."),

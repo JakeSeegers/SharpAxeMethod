@@ -19,14 +19,15 @@ The user has little time. Do not give them half-connected work.
 ## The user journeys
 
 1. **First setup.** The user opens Sharp Axe on the computer. The extension links by itself (no room code). The first time, sensible defaults are set: Circle → save to Zotero, Flick right → reading shelf, Flick left → open the bookshelf. The user scans the QR code in ✋ Gestures with the phone.
-2. **Reading at the desk.** An article is in front in Chrome. A gesture saves it to Zotero or adds it to the reading shelf. The user opens 📚 Bookshelf on the Sharp Axe page, marks pages as read and searches the Zotero library.
-3. **Phone only (on the sofa).** The phone's Shelf tab shows the shelf and the library. "Open here" opens on the phone, "On computer" opens in Chrome. With the computer off, the phone shows the last copy of the shelf. A gesture can open the Shelf tab ("Open the bookshelf on the phone").
+2. **Reading at the desk.** An article is in front in Chrome. A gesture saves it to Zotero, adds it to the reading shelf, or marks it as read. The user opens 📚 Bookshelf on the Sharp Axe page, marks pages as read, searches the Zotero library, saves a shelf page to Zotero, or makes a task from it ("Read: title").
+3. **Phone only (on the sofa).** The phone's Shelf tab shows the shelf and the library. "Open here" opens on the phone, "On computer" opens in Chrome. With the computer off, the phone shows the last copy of the shelf. A gesture can open the Shelf tab ("Open the bookshelf on the phone"). The Use tab shows the current task and the focus timer ("Now" card): Done, Next task, Start/Pause, and add a to-do. The phone vibrates when the focus timer finishes.
 4. **Training and focus.** Gestures control the timer and the tasks on the Sharp Axe page (sharpaxe actions). A toast on the page shows what happened.
 5. **A new gesture.** The user adds and trains it on the phone (Train tab). Its name shows at once in ✋ Gestures and on the phone's Use tab. The user can choose its action on the computer or on the phone (Edit).
 
 ## How the parts connect
 
 - One gesture list: `gesture.setting.gestureActions` in localStorage (main page and display page, same origin). Only the main page (or the display page without it) saves it. The phone sends `map_set` app messages.
+- App messages between the phone and Sharp Axe: `now_get` / `now` (current task and timer), `do` (complete_task, next_task, timer_toggle, timer_reset), `task_add`, `done`, `timer_done`.
 - The relay: `shared/relay.js` (Supabase Broadcast). Events: gesture, ack, info, result, app. The extension has a copy in `lib/gesture/relay.js`: keep the two copies the same.
 - Peer names: "Sharp Axe", "Display page", "Zotero extension", "Phone".
 - The main page asks the extension directly (`externally_connectable`, see `shared/zotero-link.js`). The phone goes through the relay (`shelf_get`, `shelf_action`). Nothing goes to the cloud.

@@ -105,6 +105,9 @@ function onPeers(roles, peers = []) {
   for (const name of [...infos.keys()]) if (!receivers.includes(name)) infos.delete(name);
   if (receivers.some((r) => !before.includes(r))) sendPhoneInfo();
   if (mode === "shelf" && receivers.includes("Zotero extension") !== before.includes("Zotero extension")) askShelf();
+  if (homeHere() && !before.includes("Sharp Axe")) relay?.sendApp({ type: "now_get" });
+  if (!homeHere()) now = null;
+  renderNow();
   setPill(peerPill, receivers.length ? "ok" : "warn", receivers.length ? `Connected to ${receivers.join(", ")}` : "Receiver: not found");
   renderReceiver();
 }
@@ -260,6 +263,7 @@ $("#endBtn").addEventListener("click", async () => {
   relay = null;
   receivers = [];
   infos.clear();
+  now = null;
   renderReceiver();
   $("#mainPanel").hidden = true;
   $("#joinPanel").hidden = false;
@@ -293,6 +297,7 @@ function setMode(m) {
   $("#tabShelf").setAttribute("aria-selected", m === "shelf");
   $("#trainBar").hidden = m !== "train";
   $("#receiverPanel").hidden = m !== "use";
+  renderNow();
   $("#shelfPanel").hidden = m !== "shelf";
   if (m === "shelf") askShelf();
   $("#holdArea").classList.toggle("training", m === "train");
@@ -333,6 +338,7 @@ function showShelf(data) {
     open: (url) => window.open(url, "_blank", "noopener"),
     openThere: zoteroHere() ? (url) => shelfAction(url, "open_computer") : null,
     action: shelfAction,
+    task: (title, url) => sendToHome({ type: "task_add", text: `Read: ${title}`, url, plain: true }),
   });
 }
 
@@ -340,15 +346,82 @@ function shelfAction(url, op) {
   if (!relay || !zoteroHere()) return toast("The Zotero extension is not connected.", "warn");
   relay.sendApp({ type: "shelf_action", url, op, query: shelfQuery });
   if (op === "open_computer") toast("Opened on your computer.", "ok");
+  if (op === "save_zotero") toast("Saving to Zotero on your computer…", "info", 6000);
 }
 
+// ---------- "Now": the current Sharp Axe task and the focus timer ----------
+
+let now = null; // { task, open, timer: { running, left, total } }
+let nowAt = 0;
+const homeHere = () => receivers.includes("Sharp Axe");
+
+function renderNow() {
+  const show = mode === "use" && !!relay;
+  $("#nowPanel").hidden = !show || !homeHere();
+  $("#nowAbsent").hidden = !show || homeHere();
+  if ($("#nowPanel").hidden) return;
+  if (!now) {
+    $("#nowTask").textContent = "Loading…";
+    return;
+  }
+  $("#nowTask").textContent = now.task ? now.task.text : "No open task. Add one below.";
+  $("#nowMore").textContent = now.open > 1 ? `${now.open - 1} more after this one` : "";
+  $("#nowComplete").disabled = !now.task;
+  $("#nowNext").disabled = now.open < 2;
+  renderNowTimer();
+}
+
+function renderNowTimer() {
+  if (!now) return;
+  const t = now.timer;
+  const left = t.running ? Math.max(0, t.left - (Date.now() - nowAt) / 1000) : t.left;
+  const s = Math.ceil(left);
+  $("#nowTimer").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  $("#nowTimer").classList.toggle("running", t.running);
+  $("#nowTimerBtn").textContent = t.running ? "Pause timer" : t.left > 0 && t.left < t.total ? "Resume timer" : "Start timer";
+}
+setInterval(() => now?.timer.running && !$("#nowPanel").hidden && renderNowTimer(), 1000);
+
+function sendToHome(message) {
+  if (!relay || !homeHere()) {
+    toast("Open Sharp Axe on your computer first.", "warn");
+    return false;
+  }
+  relay.sendApp(message);
+  return true;
+}
+
+$("#nowComplete").addEventListener("click", () => sendToHome({ type: "do", command: "complete_task" }));
+$("#nowNext").addEventListener("click", () => sendToHome({ type: "do", command: "next_task" }));
+$("#nowTimerBtn").addEventListener("click", () => sendToHome({ type: "do", command: "timer_toggle" }));
+$("#addTaskForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("#addTaskInput").value.trim();
+  if (!text) return;
+  if (sendToHome({ type: "task_add", text })) $("#addTaskInput").value = "";
+});
+
 function onApp(m) {
-  if (m.type === "shelf") {
+  if (m.type === "now") {
+    now = m;
+    nowAt = Date.now();
+    renderNow();
+  } else if (m.type === "done") {
+    toast(m.text, m.ok ? "ok" : "warn");
+  } else if (m.type === "timer_done") {
+    feedback("alarm");
+    toast(m.text, "ok", 10000);
+    showResult(`<strong>⏰ ${escapeHtml(m.text)}</strong>`);
+  } else if (m.type === "shelf") {
+    if (m.message) toast(m.message, m.ok === false ? "warn" : "ok", 6000);
     const data = { ...m, at: Date.now() };
     delete data.type;
+    delete data.message;
+    delete data.ok;
     if (!data.query) store.setSetting("shelfCache", data); // keep the plain shelf, not a search
     if ((data.query || "") !== shelfQuery) return; // an old answer
     showShelf(data);
+    if (m.message) $("#shelfNote").textContent = m.message;
   }
 }
 
