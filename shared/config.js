@@ -12,4 +12,8 @@ export const CONFIG = {
 
   // Pairing
   roomCodeLength: 10,
+
+  // The Zotero Chrome extension (ohm-zotero-chrome). Its id is fixed by the "key" in its manifest.
+  // Sharp Axe pages send it the room, so it links by itself.
+  zoteroExtensionId: "dmenjgpmckpaadlondkojomokapceaeb",
 };

@@ -114,19 +114,21 @@ function renderReceiver() {
   }
   if (!receivers.length) {
     $("#receiverTitle").textContent = "No receiver found";
-    help.innerHTML = 'Open the <b>display page</b> on your computer, or turn on gestures in the <b>Zotero extension</b> settings. Then scan its QR code with this phone. <a href="../gestures/">How gestures work</a>';
+    help.innerHTML = 'Open <b>Sharp Axe</b> on your computer and select <b>✋ Gestures</b>. If the phone is not paired, scan the QR code there. <a href="../gestures/">How gestures work</a>';
     return;
   }
   const shown = receivers.map((name) => infos.get(name)).filter(Boolean);
   $("#receiverTitle").textContent = shown.length ? `What your gestures do on ${shown.map((i) => i.name).join(" and ")}` : `Connected to ${receivers.join(", ")}`;
   help.textContent = shown.length ? "" : "Waiting for the gesture list from the receiver…";
   const known = new Map(getGestures().map((g) => [g.id, g.label]));
-  const listing = shown.filter((i) => i.commands.length);
+  // Sharp Axe (or the display page) lists the whole list; the extension's list is only its Zotero part.
+  let listing = shown.filter((i) => i.commands.length);
+  if (listing.some((i) => i.name !== "Zotero extension")) listing = listing.filter((i) => i.name !== "Zotero extension");
   for (const info of listing) {
     for (const c of info.commands) {
       const li = el("li", { class: c.action ? "" : "none" },
         el("span", { class: "g" }, known.get(c.gesture) || c.label),
-        el("span", { class: "a" }, (listing.length > 1 ? info.name + ": " : "") + (c.action || "nothing")));
+        el("span", { class: "a" }, (listing.length > 1 && info.name !== "Sharp Axe" ? info.name + ": " : "") + (c.action || "nothing")));
       list.append(li);
     }
   }
