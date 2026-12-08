@@ -15,7 +15,7 @@ import { mountCloudPanel } from "../shared/cloud-ui.js";
 import { getLog, addEntry, markUndone, clearLog, logToCsv, csvToLog } from "./log.js";
 import { createRunner } from "./action-runner.js";
 import { openActionEditor, keyName } from "./action-editor.js";
-import { describeAction, labelFromId, gestureId } from "./custom-actions.js";
+import { describeAction, labelFromId, gestureId, normalizeAction } from "./custom-actions.js";
 
 const MODULES = {
   panels: () => import("./actions/panels.js"),
@@ -384,7 +384,10 @@ export function handleGesture(event) {
     runAction(action, event.source, logId, ev);
   }
   // Tell the phone what happened (it shows this under "Delivered").
-  if (event.id) relay?.sendResult({ id: event.id, ok: !!action, name: DISPLAY_NAME, text: action ? `${text} (${profile.label})` : `no action for this gesture in ${profile.label}` });
+  // A Zotero command: the extension tells the phone the result.
+  if (zoteroCommand(event.gesture)) {
+    if (event.id && !zoteroHere) relay?.sendResult({ id: event.id, ok: false, name: DISPLAY_NAME, text: "the Zotero extension is not in this room. In its settings, join this room code." });
+  } else if (event.id) relay?.sendResult({ id: event.id, ok: !!action, name: DISPLAY_NAME, text: action ? `${text} (${profile.label})` : `no action for this gesture in ${profile.label}` });
   renderLog();
   cloudUi.refresh();
 }
@@ -475,20 +478,38 @@ function onRelayStatus(status, detail) {
 
 const DISPLAY_NAME = "Display page";
 
-/** Send the phone this page's name and what each gesture does in the active profile. */
+const ZOTERO_NAME = "Zotero extension";
+let zoteroHere = false; // the Zotero extension is in this room
+
+/** The Zotero command of a gesture in the active profile, or "". */
+function zoteroCommand(gesture) {
+  const n = normalizeAction(profile?.gestures[gesture], mod?.actions || {});
+  return n?.type === "zotero" ? n.command : "";
+}
+
+/**
+ * Send this page's name and what each gesture does in the active profile.
+ * The phone shows the list. The Zotero extension takes its commands from "zotero":
+ * so one gesture map, on this page, controls the whole system.
+ */
 function announce() {
   if (!relay || !profile || !mod) return;
+  const zotero = {};
   const commands = Object.entries(knownGestures()).map(([gesture, lbl]) => {
     const action = profile.gestures[gesture];
+    if (zoteroCommand(gesture)) zotero[gesture] = zoteroCommand(gesture);
     return { gesture, label: lbl, action: action ? describeAction(action, mod.actions) : "" };
   });
-  relay.sendInfo({ name: DISPLAY_NAME, commands });
+  relay.sendInfo({ name: DISPLAY_NAME, commands, zotero });
 }
 
 let phonesBefore = 0;
-function onPeers(roles) {
+function onPeers(roles, peers = []) {
   const n = roles.filter((r) => r === "phone").length;
-  if (n > phonesBefore) announce(); // a phone joined: send it the gesture list
+  const zotero = peers.some((p) => p.name === ZOTERO_NAME);
+  if (n > phonesBefore || (zotero && !zoteroHere)) announce(); // a phone or the extension joined: send the gesture map
+  zoteroHere = zotero;
+  setPill($("#zoteroPill"), zotero ? "ok" : "idle", zotero ? "Zotero extension connected" : "Zotero extension: not in this room");
   phonesBefore = n;
   setPill($("#phonePill"), n ? "ok" : "warn", n ? "Phone connected" : "Phone: not connected");
   // Hide the QR code when a phone is connected; a button shows it again.
