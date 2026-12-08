@@ -35,3 +35,11 @@ pre { white-space: pre-wrap; margin: 0; }
 @keyframes flash { from { opacity: .45; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #flash.on { animation-duration: .6s; } }
 .warn-text { color: var(--warn); font-weight: 600; }
+.receiver-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
+.receiver-list li { display: flex; gap: .5rem; align-items: baseline; padding: .35rem .5rem; border-radius: 8px; background: var(--bg, rgba(0,0,0,.04)); }
+.receiver-list .g { font-weight: 700; min-width: 6.5rem; }
+.receiver-list .a { color: var(--muted); }
+.receiver-list li.none .a { font-style: italic; }
+.result .outcome { display: block; margin-top: .35rem; font-size: .95rem; }
+.result .outcome.ok { color: var(--ok); }
+.result .outcome.bad { color: var(--error); }

@@ -27,7 +27,7 @@ jobs:
           mkdir _site
           cp index.html _site/
           # Gesture study pages (/phone and /display) and the files they load
-          cp -r phone display shared recognition config content decks vendor _site/
+          cp -r phone display gestures shared recognition config content decks vendor _site/
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

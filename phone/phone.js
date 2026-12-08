@@ -5,6 +5,7 @@ import { createCapture, requestMotionPermission, keepScreenAwake } from "./captu
 import { feedback, unlockAudio, vibrationSupported } from "./feedback.js";
 import { createRecognizer } from "../recognition/recognizer.js";
 import { connectRelay, isValidRoom, DEFAULT_GESTURES, relayKind } from "../shared/relay.js";
+import { makeEventId } from "../shared/delivery.js";
 import { gestureId, labelFromId } from "../shared/names.js";
 import * as store from "../shared/store.js";
 import { $, el, toast, setPill, choose, askText, download, pickFile } from "../shared/ui.js";
@@ -83,15 +84,82 @@ function onRelayStatus(status, detail) {
 }
 relayPill.addEventListener("click", () => relay?.reconnect());
 
-function onPeers(roles) {
-  const n = roles.filter((r) => r === "display").length;
-  setPill(peerPill, n ? "ok" : "warn", n ? "Display connected" : "Display: not found");
+// ---------- the receiver (display page or Zotero extension) ----------
+
+let receivers = []; // names of the connected receivers
+const infos = new Map(); // receiver name -> { name, commands }
+
+function onPeers(roles, peers = []) {
+  const list = peers.length ? peers.filter((p) => p.role === "display") : roles.filter((r) => r === "display").map(() => ({ name: "" }));
+  receivers = list.map((p) => p.name || "Display page");
+  for (const name of [...infos.keys()]) if (!receivers.includes(name)) infos.delete(name);
+  setPill(peerPill, receivers.length ? "ok" : "warn", receivers.length ? `Connected to ${receivers.join(", ")}` : "Receiver: not found");
+  renderReceiver();
+}
+
+function onInfo(info) {
+  infos.set(info.name, info);
+  renderReceiver();
+}
+
+function renderReceiver() {
+  const list = $("#receiverList");
+  const help = $("#receiverHelp");
+  list.replaceChildren();
+  if (!relay) {
+    $("#receiverTitle").textContent = "What your gestures do";
+    help.textContent = "";
+    return;
+  }
+  if (!receivers.length) {
+    $("#receiverTitle").textContent = "No receiver found";
+    help.innerHTML = 'Open the <b>display page</b> on your computer, or turn on gestures in the <b>Zotero extension</b> settings. Then scan its QR code with this phone. <a href="../gestures/">How gestures work</a>';
+    return;
+  }
+  const shown = receivers.map((name) => infos.get(name)).filter(Boolean);
+  $("#receiverTitle").textContent = shown.length ? `What your gestures do on ${shown.map((i) => i.name).join(" and ")}` : `Connected to ${receivers.join(", ")}`;
+  help.textContent = shown.length ? "" : "Waiting for the gesture list from the receiver…";
+  const known = new Map(getGestures().map((g) => [g.id, g.label]));
+  for (const info of shown) {
+    for (const c of info.commands) {
+      const li = el("li", { class: c.action ? "" : "none" },
+        el("span", { class: "g" }, known.get(c.gesture) || c.label),
+        el("span", { class: "a" }, (shown.length > 1 ? info.name + ": " : "") + (c.action || "nothing")));
+      list.append(li);
+    }
+  }
+  const untrained = shown.flatMap((i) => i.commands).filter((c) => c.action && !known.has(c.gesture));
+  if (untrained.length) help.textContent = `Not on this phone yet: ${untrained.map((c) => c.label).join(", ")}. Add and train them in the Train tab.`;
+}
+
+// Results of the last gesture: a receiver says what it did ("Saved to Zotero: …").
+const results = new Map(); // event id -> [result]
+let lastSent = null; // { id, head, delivery }
+
+function onResult(r) {
+  const list = results.get(r.id) || [];
+  list.push(r);
+  results.set(r.id, list);
+  if (results.size > 30) results.delete(results.keys().next().value);
+  if (lastSent?.id === r.id) {
+    renderLastSent();
+    if (r.ok === false) feedback("reject");
+  }
+}
+
+function renderLastSent() {
+  if (!lastSent) return;
+  const outcome = (results.get(lastSent.id) || [])
+    .map((r) => `<span class="outcome ${r.ok ? "ok" : "bad"}">${escapeHtml((r.name ? r.name + ": " : "") + r.text)}</span>`)
+    .join("");
+  showResult(`${lastSent.head}<br><span class='small'>${lastSent.delivery}</span>${outcome}`);
 }
 
 async function connect(room) {
   relay?.close();
-  setPill(peerPill, "warn", "Display: waiting…");
-  relay = await connectRelay({ room, role: "phone", onStatus: onRelayStatus, onPeers });
+  setPill(peerPill, "warn", "Receiver: waiting…");
+  relay = await connectRelay({ room, role: "phone", name: "Phone", onStatus: onRelayStatus, onPeers, onInfo, onResult });
+  renderReceiver();
 }
 
 // ---------- start / end ----------
@@ -149,6 +217,9 @@ $("#endBtn").addEventListener("click", async () => {
   wake?.release();
   relay?.close();
   relay = null;
+  receivers = [];
+  infos.clear();
+  renderReceiver();
   $("#mainPanel").hidden = true;
   $("#joinPanel").hidden = false;
   renderSensorInfo();
@@ -179,6 +250,7 @@ function setMode(m) {
   $("#tabUse").setAttribute("aria-selected", m === "use");
   $("#tabTrain").setAttribute("aria-selected", m === "train");
   $("#trainBar").hidden = m !== "train";
+  $("#receiverPanel").hidden = m === "train";
   $("#holdArea").classList.toggle("training", m === "train");
   $("#holdLabel").textContent = m === "train" ? (trainGesture ? `Hold to record: ${label(trainGesture)}` : "Add a gesture first") : "Hold to gesture";
 }
@@ -219,6 +291,7 @@ function renderTraining() {
     (at ? `. Last change: ${new Date(at).toLocaleString()}.` : ".");
   if (mode === "train") $("#holdLabel").textContent = trainGesture ? `Hold to record: ${label(trainGesture)}` : "Add a gesture first";
   renderDebugButtons();
+  renderReceiver();
 }
 
 function mostCommon(list) {
@@ -343,22 +416,25 @@ const NOT_DELIVERED = {
 };
 
 async function sendGesture(gesture, confidence) {
-  const event = { gesture, confidence: +confidence.toFixed(3), time: Date.now(), source: "phone", label: label(gesture) };
+  const id = makeEventId();
+  const event = { id, gesture, confidence: +confidence.toFixed(3), time: Date.now(), source: "phone", label: label(gesture) };
   const head = `<strong>${escapeHtml(label(gesture))}</strong> · ${Math.round(confidence * 100)}%`;
   if (!relay) {
     feedback("reject");
     return showResult(head + "<br><span class='small'>Not sent: no relay connection.</span>");
   }
-  const waitingNote = relay.status === "connected" ? "Sending…" : "Waiting for the connection…";
-  showResult(head + `<br><span class='small'>${waitingNote}</span>`);
+  lastSent = { id, head, delivery: relay.status === "connected" ? "Sending…" : "Waiting for the connection…" };
+  renderLastSent();
   const r = await relay.send(event);
+  if (lastSent?.id !== id) return; // a newer gesture is shown
   if (r.delivered) {
     feedback("ok");
-    showResult(head + `<br><span class='small'>Delivered${r.tries > 1 ? ` (after ${r.tries} tries)` : ""}.</span>`);
+    lastSent.delivery = `Delivered${r.tries > 1 ? ` (after ${r.tries} tries)` : ""}.`;
   } else {
     feedback("reject");
-    showResult(head + `<br><span class='small'>Not delivered: ${NOT_DELIVERED[r.reason] || r.reason}.</span>`);
+    lastSent.delivery = `Not delivered: ${NOT_DELIVERED[r.reason] || r.reason}.`;
   }
+  renderLastSent();
 }
 
 function recordExample(samples) {

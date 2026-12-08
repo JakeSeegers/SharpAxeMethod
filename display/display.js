@@ -207,6 +207,7 @@ function renderMapping() {
       el("td", {}, el("button", { class: "quiet small", onclick: () => editKey(k) }, "Edit"))));
   }
   $("#mapping").replaceChildren(el("table", { class: "mapping-table" }, el("tbody", {}, rows)));
+  announce();
 }
 
 async function editGesture(g) {
@@ -382,6 +383,8 @@ export function handleGesture(event) {
     showOverlay(`${ev.label} → ${text}`, event.confidence);
     runAction(action, event.source, logId, ev);
   }
+  // Tell the phone what happened (it shows this under "Delivered").
+  if (event.id) relay?.sendResult({ id: event.id, ok: !!action, name: DISPLAY_NAME, text: action ? `${text} (${profile.label})` : `no action for this gesture in ${profile.label}` });
   renderLog();
   cloudUi.refresh();
 }
@@ -470,8 +473,23 @@ function onRelayStatus(status, detail) {
   }
 }
 
+const DISPLAY_NAME = "Display page";
+
+/** Send the phone this page's name and what each gesture does in the active profile. */
+function announce() {
+  if (!relay || !profile || !mod) return;
+  const commands = Object.entries(knownGestures()).map(([gesture, lbl]) => {
+    const action = profile.gestures[gesture];
+    return { gesture, label: lbl, action: action ? describeAction(action, mod.actions) : "" };
+  });
+  relay.sendInfo({ name: DISPLAY_NAME, commands });
+}
+
+let phonesBefore = 0;
 function onPeers(roles) {
   const n = roles.filter((r) => r === "phone").length;
+  if (n > phonesBefore) announce(); // a phone joined: send it the gesture list
+  phonesBefore = n;
   setPill($("#phonePill"), n ? "ok" : "warn", n ? "Phone connected" : "Phone: not connected");
   // Hide the QR code when a phone is connected; a button shows it again.
   $("#pairBox").hidden = n > 0;
@@ -492,7 +510,10 @@ async function openRoom({ fresh = false } = {}) {
   renderQr();
   setPill($("#phonePill"), "warn", "Phone: not connected");
   try {
-    relay = await connectRelay({ room, role: "display", onGesture: handleGesture, onStatus: onRelayStatus, onPeers });
+    relay = await connectRelay({ room, role: "display", name: DISPLAY_NAME, onGesture: handleGesture, onStatus: (s, d) => {
+      onRelayStatus(s, d);
+      if (s === "connected") announce();
+    }, onPeers });
   } catch (e) {
     toast("Could not connect the relay: " + e.message, "error", 7000);
   }

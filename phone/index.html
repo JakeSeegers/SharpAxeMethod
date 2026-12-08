@@ -15,7 +15,7 @@
     <h1>Gesture phone</h1>
     <div class="row">
       <span id="relayPill" class="pill" data-state="idle">Not connected</span>
-      <span id="peerPill" class="pill" data-state="idle">Display: —</span>
+      <span id="peerPill" class="pill" data-state="idle">Receiver: —</span>
     </div>
     <p class="small muted" id="sensorInfo">Sensors: not started</p>
   </header>
@@ -25,7 +25,8 @@
       <label for="roomInput"><strong>Room code</strong> (shown on the display page)</label>
       <input id="roomInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="For example Ab3dEf7hJk" />
       <button id="startBtn" class="primary big">Start</button>
-      <p class="small muted">Start asks for motion permission, keeps the screen on, and connects to the display page.</p>
+      <p class="small muted">Start asks for motion permission, keeps the screen on, and connects to the receiver: the display page or the Zotero extension on your computer.
+        Scan the QR code that the receiver shows. <a href="../gestures/">How gestures work</a></p>
     </section>
 
     <section id="mainPanel" class="stack" hidden>
@@ -53,6 +54,12 @@
       </div>
 
       <div id="lastResult" class="panel result" aria-live="polite">No gesture yet.</div>
+
+      <section id="receiverPanel" class="panel stack" aria-live="polite">
+        <h2 id="receiverTitle">What your gestures do</h2>
+        <ul id="receiverList" class="receiver-list"></ul>
+        <p id="receiverHelp" class="small muted"></p>
+      </section>
 
       <div id="debugPanel" class="panel stack" hidden>
         <h2>Test buttons</h2>
