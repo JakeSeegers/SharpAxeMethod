@@ -91,7 +91,8 @@ const infos = new Map(); // receiver name -> { name, commands }
 
 function onPeers(roles, peers = []) {
   const list = peers.length ? peers.filter((p) => p.role === "display") : roles.filter((r) => r === "display").map(() => ({ name: "" }));
-  receivers = list.map((p) => p.name || "Display page");
+  // A receiver with no name runs an old version (from before names were sent).
+  receivers = list.map((p) => p.name || "a receiver with an old version (reload it)");
   for (const name of [...infos.keys()]) if (!receivers.includes(name)) infos.delete(name);
   setPill(peerPill, receivers.length ? "ok" : "warn", receivers.length ? `Connected to ${receivers.join(", ")}` : "Receiver: not found");
   renderReceiver();
