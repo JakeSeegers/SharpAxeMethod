@@ -37,9 +37,14 @@ const phones = () => peers.filter((p) => p.role === "phone").length;
 // ---------- Sharp Axe app actions ----------
 
 /** Do one Sharp Axe command. Returns { ok, text } for the phone. */
-function runSharpAxe(command) {
+async function runSharpAxe(command) {
   try {
     switch (command) {
+      case "break_down": {
+        const t = triageList()[0];
+        if (!t) return { ok: false, text: "There is no open task." };
+        return breakDown(t);
+      }
       case "complete_task": {
         const t = triageList()[0];
         if (!t) return { ok: false, text: "There is no open task." };
@@ -97,7 +102,7 @@ function result(event, ok, text) {
   if (event.id) relay?.sendResult({ id: event.id, ok, name: NAMES.home, text });
 }
 
-function onGesture(event) {
+async function onGesture(event) {
   if (rememberGesture(event.gesture, event.label)) renderPanel();
   const action = getActions()[event.gesture];
   if (!action) {
@@ -107,7 +112,7 @@ function onGesture(event) {
   }
   const where = whereRuns(action);
   if (where === "home") {
-    const r = runSharpAxe(action.command ?? action);
+    const r = await runSharpAxe(action.command ?? action);
     say(r.text, r.ok ? "success" : "error"); // also visible here, when the step is not on the screen
     result(event, r.ok, r.text);
   } else if (where === "any") {
@@ -126,7 +131,7 @@ function announce() {
 
 // ---------- the phone sees and changes the to-dos ----------
 
-const PHONE_COMMANDS = new Set(["complete_task", "next_task", "timer_toggle", "timer_reset"]);
+const PHONE_COMMANDS = new Set(["complete_task", "next_task", "timer_toggle", "timer_reset", "break_down"]);
 
 /** Add a to-do. "plain" text is not read for #tags and !importance (a page title). */
 function makeTask(text, { details = "", plain = false } = {}) {
@@ -150,6 +155,7 @@ function nowState() {
     task: t ? { id: t.id, text: t.text } : null,
     open: list.length,
     timer: { running: timer.running, left: Math.max(0, Math.round(timer.left)), total: timer.total },
+    ai: !!zotero.ai?.ready, // the phone shows the ✨ Claude buttons
   };
 }
 
@@ -173,25 +179,104 @@ setInterval(() => {
 }, 1000);
 
 /** A message from the phone. */
-function onApp(m) {
+async function onApp(m) {
   if (m.type === "map_set" && /^[a-z][a-z0-9_]{0,31}$/.test(m.gesture)) {
     setAction(m.gesture, m.action ?? null); // announces the new list
     say(`${gestureLabel(m.gesture)}: changed on the phone.`);
   } else if (m.type === "now_get") {
     sendNow(true);
   } else if (m.type === "do" && PHONE_COMMANDS.has(m.command)) {
-    const r = runSharpAxe(m.command);
+    const r = await runSharpAxe(m.command);
     say(r.text, r.ok ? "success" : "error");
     relay?.sendApp({ type: "done", ok: r.ok, text: r.text });
     sendNow(true);
   } else if (m.type === "task_add") {
-    const t = makeTask(m.text, { details: m.url || "", plain: !!m.plain });
-    const text = t ? `Added to-do: “${t.text}”` : "Not added: the text is empty.";
-    say(text, t ? "success" : "error");
-    relay?.sendApp({ type: "done", ok: !!t, text });
+    const r = m.smart ? await smartAdd(m.text) : (() => {
+      const t = makeTask(m.text, { details: m.url || "", plain: !!m.plain });
+      return { ok: !!t, text: t ? `Added to-do: “${t.text}”` : "Not added: the text is empty." };
+    })();
+    say(r.text, r.ok ? "success" : "error");
+    relay?.sendApp({ type: "done", ok: r.ok, text: r.text });
     sendNow(true);
   }
 }
+
+// ---------- Claude helpers (through the Zotero extension, which keeps the key) ----------
+
+/** Ask the extension's AI. Returns { ok, data, error }. */
+async function askAi(kind, input) {
+  const r = await askZotero("sharpaxe:ai", { kind, input });
+  if (!r.installed) return { ok: false, error: "Install the Zotero extension and turn on Claude in its settings to use this." };
+  if (r.error === "Unknown message") return { ok: false, error: "Update the Zotero extension (version 0.18 or later) to use Claude here." };
+  return r;
+}
+
+/** Add steps to a task with Claude. Returns { ok, text }. */
+async function breakDown(t) {
+  say(`Asking Claude for steps: “${t.text}”…`);
+  const r = await askAi("steps", { text: t.text, details: t.details || "", existing: (t.steps || []).map((s) => s.text) });
+  if (!r.ok) return { ok: false, text: `No steps: ${r.error}` };
+  const steps = (r.data?.steps || []).filter((s) => s && typeof s.text === "string" && s.text.trim()).slice(0, 10);
+  if (!steps.length) return { ok: false, text: "Claude returned no steps." };
+  t.steps ||= [];
+  for (const s of steps) t.steps.push(normalizeStep({ text: s.text.trim().slice(0, 200), duration: Math.max(5, Math.min(240, Math.round(Number(s.minutes) || 15))) }));
+  logEvent(t, "sub added", `${steps.length} steps from Claude`);
+  saveState();
+  render();
+  return { ok: true, text: `Claude added ${steps.length} steps to “${t.text}”` };
+}
+
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** Add a to-do written in plain words: Claude finds the date, time, importance and tags. Returns { ok, text }. */
+async function smartAdd(text) {
+  text = String(text || "").trim().slice(0, 500);
+  if (!text) return { ok: false, text: "Not added: the text is empty." };
+  const now = new Date();
+  const r = await askAi("parse_task", { text, today: ymd(now), weekday: now.toLocaleDateString("en-US", { weekday: "long" }) });
+  if (!r.ok) {
+    // Never lose the to-do: add it as written.
+    const t = makeTask(text);
+    return { ok: !!t, text: `Added as written (Claude could not read it: ${r.error})` };
+  }
+  const d = r.data || {};
+  const imp = Number.isInteger(d.importance) && d.importance >= 1 && d.importance <= 7 ? d.importance : null;
+  const tags = (Array.isArray(d.tags) ? d.tags : []).map((x) => String(x).replace(/[^\p{L}\p{N}_-]/gu, "")).filter(Boolean).slice(0, 5);
+  const plainText = String(d.text || text).replace(/(^|\s)[#!]\S+/g, " ").trim() || text;
+  const t = makeTask([plainText, ...tags.map((x) => "#" + x), imp ? "!" + imp : ""].join(" "));
+  if (!t) return { ok: false, text: "Not added: the text is empty." };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d.due_date || "")) t.dueDate = d.due_date;
+  if (/^\d{2}:\d{2}$/.test(d.due_time || "")) t.dueTime = d.due_time;
+  if (Number(d.minutes) > 0) t.duration = Math.min(600, Math.round(Number(d.minutes)));
+  saveState();
+  render();
+  const extra = [t.dueDate && `due ${t.dueDate}${t.dueTime ? " " + t.dueTime : ""}`, imp && `importance ${imp}`, t.tags.length && t.tags.map((x) => "#" + x).join(" ")].filter(Boolean).join(", ");
+  return { ok: true, text: `Added to-do: “${t.text}”${extra ? ` (${extra})` : ""}` };
+}
+
+// For the to-do app (index.html): the ✨ buttons show when Claude is set up in the extension.
+window.sharpAxeAI = {
+  ready: () => !!zotero.ai?.ready,
+  breakDown: async (t) => {
+    const r = await breakDown(t);
+    say(r.text, r.ok ? "success" : "error");
+  },
+  smartAdd: async (text) => {
+    const r = await smartAdd(text);
+    say(r.text, r.ok ? "success" : "error");
+    return r;
+  },
+};
+
+// Claude can be turned on in the extension at any time: check again when you come back to this tab.
+window.addEventListener("focus", () => {
+  if (!room) return;
+  linkZotero(room).then((z) => {
+    const changed = !!z.ai?.ready !== !!zotero.ai?.ready;
+    zotero = z;
+    if (changed) render();
+  });
+});
 
 // ---------- connection ----------
 
@@ -208,6 +293,7 @@ async function connect({ fresh = false } = {}) {
     // The first time: useful Zotero choices in an empty list.
     if (z.installed && addDefaultsOnce()) say("Gestures: Circle saves to Zotero, Flick right adds to the reading shelf, Flick left opens the bookshelf. Change them in ✋ Gestures.");
     renderStatus();
+    if (z.ai?.ready) render(); // show the ✨ Claude buttons
   });
   try {
     relay = await connectRelay({
@@ -401,10 +487,11 @@ function drawShelf() {
         say(r.text || r.error || "Not saved.", r.ok ? "success" : "error");
       }
     },
-    task: (title, url) => {
-      const t = makeTask(`Read: ${title}`, { details: url, plain: true });
+    task: (title, url, opts = {}) => {
+      const t = makeTask(opts.plainTask ? title : `Read: ${title}`, { details: url, plain: true });
       if (t) say(`Added to-do: “${t.text}”`);
     },
+    summarize: zotero.ai?.ready ? (url, title) => askAi("summary", { url, title }) : null,
   });
 }
 let searchTimer = 0;

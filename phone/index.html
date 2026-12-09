@@ -62,9 +62,11 @@
           <button id="nowNext">Next task</button>
           <button id="nowTimerBtn">Start timer</button>
         </div>
+        <button id="nowSteps" class="quiet" hidden>✨ Break down with Claude</button>
         <form id="addTaskForm" class="row">
           <input id="addTaskInput" type="text" placeholder="Add a to-do… #tag, !6 for importance" autocomplete="off" />
           <button type="submit">Add</button>
+          <button type="button" id="smartAddBtn" hidden title="Add with Claude: write it in plain words, for example: dentist next Tuesday at 3, important">✨</button>
         </form>
       </section>
       <p id="nowAbsent" class="small muted" hidden>Open Sharp Axe on your computer to see and change your tasks here.</p>

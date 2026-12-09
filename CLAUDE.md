@@ -23,6 +23,7 @@ The user has little time. Do not give them half-connected work.
 3. **Phone only (on the sofa).** The phone's Shelf tab shows the shelf and the library. "Open here" opens on the phone, "On computer" opens in Chrome. With the computer off, the phone shows the last copy of the shelf. A gesture can open the Shelf tab ("Open the bookshelf on the phone"). The Use tab shows the current task and the focus timer ("Now" card): Done, Next task, Start/Pause, and add a to-do. The phone vibrates when the focus timer finishes.
 4. **Training and focus.** Gestures control the timer and the tasks on the Sharp Axe page (sharpaxe actions). A toast on the page shows what happened.
 5. **A new gesture.** The user adds and trains it on the phone (Train tab). Its name shows at once in ✋ Gestures and on the phone's Use tab. The user can choose its action on the computer or on the phone (Edit).
+6. **Claude helps (optional).** With Claude set up in the extension settings, ✨ buttons show: "Break down with Claude" (focus card, task editor, phone Now card, gesture `break_down`), "✨ Add" (a to-do in plain words, on the home list and the phone), and "✨ Summary" on bookshelf items (with "+ task" buttons). If the AI fails, a ✨ Add still adds the to-do as written.
 
 ## How the parts connect
 
@@ -30,6 +31,7 @@ The user has little time. Do not give them half-connected work.
 - App messages between the phone and Sharp Axe: `now_get` / `now` (current task and timer), `do` (complete_task, next_task, timer_toggle, timer_reset), `task_add`, `done`, `timer_done`.
 - The relay: `shared/relay.js` (Supabase Broadcast). Events: gesture, ack, info, result, app. The extension has a copy in `lib/gesture/relay.js`: keep the two copies the same.
 - Peer names: "Sharp Axe", "Display page", "Zotero extension", "Phone".
+- Claude: the key stays in the extension (`lib/assist.js`). Sharp Axe sends `sharpaxe:ai {kind: steps | parse_task | summary}`; the phone sends the app message `ai` (summary only) or asks Sharp Axe (`do: break_down`, `task_add` with `smart`).
 - The main page asks the extension directly (`externally_connectable`, see `shared/zotero-link.js`). The phone goes through the relay (`shelf_get`, `shelf_action`). Nothing goes to the cloud.
 
 ## Rules
