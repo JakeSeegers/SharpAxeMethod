@@ -39,6 +39,13 @@
     --shadow: 0 1px 2px rgba(17, 24, 32, 0.05), 0 4px 14px rgba(17, 24, 32, 0.05);
     --head: 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
     --sans: 'Figtree', ui-sans-serif, system-ui, sans-serif;
+
+    /* The names that shared/base.css uses, for the dialogs in shared/home-gestures.css. */
+    --panel: var(--surface);
+    --muted: var(--ink-mid);
+    --ok: var(--good);
+    --warn: #9a6700;
+    --error: #c92a2a;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -69,6 +76,8 @@
       --bucket: #3bc9db;
 
       --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.25);
+      --warn: #fcc419;
+      --error: #ff6b6b;
     }
   }
 
@@ -117,6 +126,8 @@
   .pip.done    { background: var(--steel); opacity: 0.55; }
   .pip.current { background: var(--accent); width: 24px; opacity: 1; }
   .pips.on-home .pip.current { width: 8px; background: var(--steel); opacity: 0.55; }
+  /* On a phone, the session steps take room from the buttons. "Start a session" opens them. */
+  @media (max-width: 520px) { .pips.on-home { display: none; } }
 
   /* ─── MENU BUTTON + DROPDOWN ────────────────────────────────────── */
   .menu-wrap { position: relative; }
@@ -3121,6 +3132,8 @@ const importanceOf = (t) => t.importance ?? QUAD_IMPORTANCE[t.quadrant] ?? 4;
 const IMPORTANCE_COLORS = ["#8a94a3", "#6b8cae", "#3f8fd2", "#2fa39a", "#9b6be0", "#e0a028", "#e0443a"];
 const importanceColor = (n) => IMPORTANCE_COLORS[Math.max(1, Math.min(7, Math.round(n))) - 1];
 function importanceBadge(t) {
+  // No number and no box from the Sort step: the badge would only say "4?" on every row.
+  if (t.importance == null && !QUAD_IMPORTANCE[t.quadrant]) return null;
   const n = importanceOf(t);
   return el("span", {
     class: "badge", style: { "--c": importanceColor(n) },

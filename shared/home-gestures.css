@@ -1,15 +1,18 @@
 /* The Gestures panel on the main Sharp Axe page, and the action editor dialog it opens. */
 #saGestures, #saShelf, dialog.dialog {
-  --panel: #ffffff; --ink: #1f2328; --muted: #5f6670; --line: #d9d7d0;
-  --accent: #2f6f4f; --accent-ink: #ffffff; --ok: #2f7a3f; --warn: #9a6700; --error: #b42318;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45;
+  /* The colors come from the page (index.html :root, or shared/base.css), so the dialogs also follow dark mode.
+     On the main page --accent-ink is dark orange text, so the buttons set white text here. */
+  --accent-ink: #ffffff;
+  font-family: var(--sans, system-ui, sans-serif); line-height: 1.45;
+  box-shadow: 0 12px 40px rgb(0 0 0 / .18);
   color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
 }
 #saShelf { width: min(94vw, 46rem); max-height: 90vh; padding: 1rem 1.2rem; margin: auto; inset: 0; position: fixed; }
 #saShelf::backdrop { background: rgb(0 0 0 / .4); }
+#saShelf h2, #saGestures h2, dialog.dialog h2 { font-family: var(--head, inherit); font-weight: 800; letter-spacing: -.01em; }
 #saShelf h2 { margin: 0; font-size: 1.25rem; }
 #saShelf button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
-.sa-search { width: 100%; font: inherit; padding: .45rem .7rem; border: 1px solid var(--line); border-radius: 8px; margin-top: .6rem; }
+.sa-search { width: 100%; font: inherit; color: inherit; background: var(--panel); padding: .45rem .7rem; border: 1px solid var(--line); border-radius: 8px; margin-top: .6rem; }
 #saGestures { width: min(94vw, 40rem); max-height: 90vh; padding: 1rem 1.2rem; margin: auto; inset: 0; position: fixed; }
 #saGestures::backdrop, dialog.dialog::backdrop { background: rgb(0 0 0 / .4); }
 #saGestures h2 { margin: 0; font-size: 1.25rem; }
@@ -37,7 +40,8 @@
 .sa-list td:first-child { font-weight: 600; white-space: nowrap; }
 .sa-list td:last-child { text-align: right; }
 .sa-list tr.sa-none td:nth-child(2) { color: var(--muted); }
-a.gesture-link[data-state="ok"]::after { content: " ●"; color: #2f7a3f; }
+a.gesture-link[data-state="ok"]::after { content: " ●"; color: var(--good, #2b8a3e); }
+#saGestures a, #saShelf a, dialog.dialog a { color: var(--accent-strong, #b8420a); }
 
 /* The action editor (display/action-editor.js) */
 dialog.dialog { max-width: min(94vw, 34rem); width: min(94vw, 34rem); margin: auto; inset: 0; position: fixed; padding: 1rem 1.2rem; max-height: 90vh; }
@@ -50,7 +54,7 @@ dialog.dialog .small { font-size: .85rem; }
 dialog.dialog .muted { color: var(--muted); }
 dialog.dialog .mono, dialog.dialog textarea { font-family: ui-monospace, monospace; font-size: .85rem; }
 dialog.dialog .dialog-buttons { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; justify-content: flex-end; }
-dialog.dialog button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+dialog.dialog button.primary, #saGestures button.primary, #saShelf button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 dialog.dialog button.quiet { border-color: transparent; background: transparent; color: var(--muted); }
 dialog.dialog label.check { display: flex; gap: .4rem; align-items: center; }
 dialog.dialog details > summary { cursor: pointer; }
