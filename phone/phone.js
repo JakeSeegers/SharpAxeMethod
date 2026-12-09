@@ -338,7 +338,8 @@ function showShelf(data) {
     open: (url) => window.open(url, "_blank", "noopener"),
     openThere: zoteroHere() ? (url) => shelfAction(url, "open_computer") : null,
     action: shelfAction,
-    task: (title, url) => sendToHome({ type: "task_add", text: `Read: ${title}`, url, plain: true }),
+    task: (title, url, opts = {}) => sendToHome({ type: "task_add", text: opts.plainTask ? title : `Read: ${title}`, url, plain: true }),
+    summarize: data.ai ? summarize : null,
   });
 }
 
@@ -368,6 +369,8 @@ function renderNow() {
   $("#nowMore").textContent = now.open > 1 ? `${now.open - 1} more after this one` : "";
   $("#nowComplete").disabled = !now.task;
   $("#nowNext").disabled = now.open < 2;
+  $("#nowSteps").hidden = !now.ai || !now.task;
+  $("#smartAddBtn").hidden = !now.ai;
   renderNowTimer();
 }
 
@@ -401,8 +404,38 @@ $("#addTaskForm").addEventListener("submit", (e) => {
   if (sendToHome({ type: "task_add", text })) $("#addTaskInput").value = "";
 });
 
+// ---------- Claude (through the Zotero extension, which keeps the key) ----------
+
+const aiWaiting = new Map(); // request id -> resolve
+
+/** Ask the extension for a summary of a page. */
+function summarize(url, title) {
+  if (!relay || !zoteroHere()) return Promise.resolve({ ok: false, error: "The Zotero extension is not connected." });
+  const id = makeEventId();
+  return new Promise((resolve) => {
+    aiWaiting.set(id, resolve);
+    setTimeout(() => aiWaiting.delete(id) && resolve({ ok: false, error: "no answer in 90 seconds" }), 90000);
+    relay.sendApp({ type: "ai", kind: "summary", id, input: { url, title } });
+  });
+}
+
+$("#nowSteps").addEventListener("click", () => {
+  if (sendToHome({ type: "do", command: "break_down" })) toast("Asking Claude for steps…", "info");
+});
+$("#smartAddBtn").addEventListener("click", () => {
+  const text = $("#addTaskInput").value.trim();
+  if (!text) return toast("Write the to-do first, then select ✨.", "warn");
+  if (sendToHome({ type: "task_add", text, smart: true })) {
+    $("#addTaskInput").value = "";
+    toast("Claude is reading the to-do…", "info");
+  }
+});
+
 function onApp(m) {
-  if (m.type === "now") {
+  if (m.type === "ai_result") {
+    aiWaiting.get(m.id)?.(m);
+    aiWaiting.delete(m.id);
+  } else if (m.type === "now") {
     now = m;
     nowAt = Date.now();
     renderNow();

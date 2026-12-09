@@ -28,6 +28,7 @@ export const SHARPAXE_COMMANDS = {
   previous_step: "Previous step",
   open_focus: "Open the focus step (triage)",
   open_home: "Open the home list",
+  break_down: "Break the current task into steps (Claude)",
 };
 
 // Actions the phone does itself.

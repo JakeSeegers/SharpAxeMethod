@@ -21,6 +21,34 @@ function book({ title, sub, read, buttons }) {
     el("div", { class: "shelf-buttons" }, ...buttons));
 }
 
+/** "✨ Summary": Claude reads the page. The summary shows under the book, with "Add as tasks". */
+function summaryButton(o, url, title) {
+  if (!o.summarize || !url) return "";
+  const button = el("button", { type: "button", title: "Claude reads the page and writes a short summary" }, "✨ Summary");
+  button.addEventListener("click", async () => {
+    const li = button.closest("li");
+    li.querySelector(".shelf-summary")?.remove();
+    const box = el("div", { class: "shelf-summary" }, "Claude is reading the page…");
+    li.append(box);
+    button.disabled = true;
+    const r = await o.summarize(url, title);
+    button.disabled = false;
+    if (!r?.ok) {
+      box.replaceChildren(el("p", { class: "shelf-empty" }, `No summary: ${r?.error || "no answer"}`));
+      return;
+    }
+    const d = r.data || {};
+    const tasks = (d.tasks || []).filter(Boolean);
+    box.replaceChildren(
+      el("p", {}, d.summary || ""),
+      (d.points || []).length ? el("ul", {}, ...d.points.map((p) => el("li", {}, p))) : "",
+      tasks.length && o.task ? el("div", { class: "shelf-buttons" },
+        ...tasks.map((t) => el("button", { type: "button", title: "Add this to-do to Sharp Axe", onclick: (e) => { o.task(t, url, { plainTask: true }); e.currentTarget.disabled = true; e.currentTarget.textContent = "✓ " + t; } }, "+ " + t))) : "",
+    );
+  });
+  return button;
+}
+
 function section(title, list, empty) {
   return el("section", { class: "shelf-section" },
     el("h3", {}, title, list.length ? el("span", { class: "shelf-count" }, ` (${list.length})`) : ""),
@@ -35,6 +63,8 @@ function section(title, list, empty) {
  * @param {(url: string) => void} [o.openThere]   open a page on the computer (the phone only)
  * @param {(url: string, op: "read"|"unread"|"remove"|"save_zotero") => void} o.action
  * @param {(title: string, url: string) => void} [o.task]   make a Sharp Axe to-do from a book
+ * @param {(url: string, title: string) => Promise<{ok: boolean, data?: {summary: string, points: string[], tasks: string[]}, error?: string}>} [o.summarize]
+ *        ask Claude for a summary (shown under the book, with its suggested tasks)
  */
 export function renderShelf(box, data, o) {
   if (!data) {
@@ -56,12 +86,14 @@ export function renderShelf(box, data, o) {
       btn(b.read ? "Not read" : "Read ✓", () => o.action(b.url, b.read ? "unread" : "read")),
       btn("Save to Zotero", () => o.action(b.url, "save_zotero")),
       o.task ? btn("Make a task", () => o.task(b.title || b.url, b.url)) : "",
+      summaryButton(o, b.url, b.title),
       btn("Remove", () => o.action(b.url, "remove"), "quiet")],
   });
   const items = (data.items || []).map((it) => book({
     title: it.title, sub: [it.authors, it.year].filter(Boolean).join(", "),
     buttons: [it.url ? openButtons(it.url) : "", it.web ? btn("In Zotero", () => o.open(it.web)) : "",
-      o.task ? btn("Make a task", () => o.task(it.title, it.url || it.web || "")) : ""].flat(),
+      o.task ? btn("Make a task", () => o.task(it.title, it.url || it.web || "")) : "",
+      summaryButton(o, it.url, it.title)].flat(),
   }));
   box.replaceChildren(
     section("To read", toRead.map(shelfBook), q ? "No match." : "Nothing to read. Add pages with a gesture, or with the extension."),

@@ -1956,7 +1956,7 @@ function addTask(text, quadrant = null) {
   return task;
 }
 
-function taskInput(id, placeholder, onAdd) {
+function taskInput(id, placeholder, onAdd, { smart = false } = {}) {
   const submit = () => {
     const input = $(`#${id}`);
     const text = (input?.value || "").trim();
@@ -1971,6 +1971,18 @@ function taskInput(id, placeholder, onAdd) {
       onkeydown: (e) => { if (e.key === "Enter") submit(); },
     }),
     el("button", { class: "btn btn-primary btn-icon", "aria-label": "Add", onclick: submit, html: SVG.plus }),
+    // ✨: Claude reads a to-do in plain words ("dentist next Tuesday, important").
+    smart && window.sharpAxeAI?.ready() ? el("button", {
+      class: "btn btn-icon smart-add", type: "button", text: "✨", "aria-label": "Add with Claude",
+      title: "Add with Claude: write it in plain words (for example: dentist next Tuesday at 3, important). Claude sets the date, time, importance and tags.",
+      onclick: () => {
+        const input = $(`#${id}`);
+        const text = (input?.value || "").trim();
+        if (!text) return toast("Write the to-do first, then select ✨.", "error");
+        input.value = "";
+        window.sharpAxeAI.smartAdd(text);
+      },
+    }) : null,
   ]);
 }
 
@@ -2851,6 +2863,11 @@ function renderTriage(p) {
           class: "btn", type: "button", text: "Break it down",
           onclick: () => { _stepsOpenFor = task.id; render(); setTimeout(() => $("#step-input")?.focus(), 0); },
         }),
+        window.sharpAxeAI?.ready() ? el("button", {
+          class: "btn", type: "button", text: "✨ Break down with Claude",
+          title: "Claude adds small steps. It uses the Claude key in the Zotero extension.",
+          onclick: () => window.sharpAxeAI.breakDown(task),
+        }) : null,
         list.length > 1 ? el("button", {
           class: "btn btn-ghost", type: "button", text: "Not now",
           title: "Move to the end of the list",
@@ -4815,6 +4832,11 @@ function homeEditor(t) {
     ]),
     linksEditor(t),
     subBubblesEditor(t),
+    window.sharpAxeAI?.ready() ? el("button", {
+      class: "btn btn-sm", type: "button", text: "✨ Break down with Claude",
+      title: "Claude adds small steps (sub-bubbles). It uses the Claude key in the Zotero extension.",
+      onclick: () => window.sharpAxeAI.breakDown(t),
+    }) : null,
     historyBlock(t),
     el("div", { class: "controls" }, [
       el("button", {
@@ -4982,7 +5004,7 @@ function renderHome() {
         : "The most important and most urgent things come first." }),
     ]),
   ]);
-  const input = taskInput("home-input", "Add a to-do… #friends for a tag, !6 for importance", (text) => addTask(text));
+  const input = taskInput("home-input", "Add a to-do… #friends for a tag, !6 for importance", (text) => addTask(text), { smart: true });
   input.classList.add("home-input");
   wrap.appendChild(input);
   const banner = syncBanner();

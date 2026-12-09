@@ -17,3 +17,7 @@
 .shelf-buttons button.primary { background: var(--accent, #2f6f4f); color: var(--accent-ink, #fff); border-color: var(--accent, #2f6f4f); font-weight: 600; }
 .shelf-buttons button.quiet { border-color: transparent; background: transparent; color: var(--muted, #5f6670); }
 .shelf-empty { color: var(--muted, #5f6670); font-size: .9rem; margin: .2rem 0; }
+
+.shelf-summary { flex-basis: 100%; margin-top: .4rem; padding: .5rem .65rem; border-radius: 8px; background: rgba(124, 58, 237, .07); font-size: .9rem; }
+.shelf-summary p { margin: 0 0 .3rem; }
+.shelf-summary ul { margin: 0 0 .4rem; padding-left: 1.2rem; }
