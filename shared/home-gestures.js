@@ -148,54 +148,29 @@ function makeTask(text, { details = "", plain = false } = {}) {
 
 /**
  * Add full to-dos from another app (for example Claude Code, through the relay).
- * Each spec: { text, details?, due_date? "YYYY-MM-DD", due_time? "HH:MM", minutes?, importance? 1-7,
- *   box? "q1" | "q2" | "quick" | "q4", tags?: [], in_order?: bool,
- *   steps?: [{ text, minutes?, due_date?, details? }], after?: [text of another to-do] }
- * "after" names a to-do in the same batch or an open to-do: this one waits for it.
- * Returns { ok, text, added }.
+ * The to-dos have the format of the export file ("sharp-axe-todos"): text, details, dueDate, dueTime,
+ * duration, importance, quadrant, tags, inOrder, steps [{ text, duration, dueDate, dueTime, details }],
+ * and "after" (ids of other to-dos in the same batch). The import code (tasksFromImport) cleans them.
+ * Returns { ok, text }.
  */
-function addFullTasks(specs) {
-  const str = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-  const isDate = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
-  const isTime = (v) => typeof v === "string" && /^\d{2}:\d{2}$/.test(v);
-  const mins = (v, lo, hi) => (Number(v) > 0 ? Math.max(lo, Math.min(hi, Math.round(Number(v)))) : null);
-  const known = new Map(tagNames().map((n) => [n.toLowerCase(), n]));
-  const byText = new Map(state.tasks.filter((t) => !t.done).map((t) => [t.text.toLowerCase(), t]));
-  const added = [];
-  const waits = [];
-  for (const s of (Array.isArray(specs) ? specs : []).slice(0, 50)) {
-    const text = str(s?.text, 300);
-    if (!text) continue;
-    const t = makeTask(text, { details: str(s.details, 2000), plain: true });
-    if (!t) continue;
-    t.tags = [...new Set((Array.isArray(s.tags) ? s.tags : []).map((x) => str(String(x), 40).replace(/^#/, "")).filter(Boolean)
-      .map((x) => known.get(x.toLowerCase()) || x.charAt(0).toUpperCase() + x.slice(1)))].slice(0, 6);
-    if (Number.isInteger(s.importance) && s.importance >= 1 && s.importance <= 7) t.importance = s.importance;
-    if (QUADRANT_IDS.includes(s.box)) t.quadrant = s.box;
-    if (isDate(s.due_date)) t.dueDate = s.due_date;
-    if (isTime(s.due_time)) t.dueTime = s.due_time;
-    t.inOrder = !!s.in_order;
-    t.steps = (Array.isArray(s.steps) ? s.steps : []).slice(0, 20).map((p) => {
-      const st = str(p?.text, 200);
-      return st ? normalizeStep({ text: st, duration: mins(p.minutes, 5, 240) || 15, dueDate: isDate(p.due_date) ? p.due_date : "", details: str(p.details, 1000) }) : null;
-    }).filter(Boolean);
-    const total = t.steps.reduce((sum, p) => sum + p.duration, 0);
-    t.duration = mins(s.minutes, 5, 2400) || total || t.duration;
-    byText.set(t.text.toLowerCase(), t);
-    added.push(t);
-    waits.push([t, Array.isArray(s.after) ? s.after : []]);
+function addFullTasks(list) {
+  const added = tasksFromImport((Array.isArray(list) ? list : []).slice(0, 50));
+  for (const t of added) {
+    t.text = t.text.slice(0, 300);
+    t.details = t.details.slice(0, 2000);
+    t.steps = t.steps.slice(0, 20).map((s) => ({ ...s, text: String(s.text).slice(0, 200) }));
+    t.history = [];
+    t.done = false;
+    t.doneAt = 0;
+    t.createdAt = Date.now();
+    logEvent(t, "created", "from another app");
+    state.tasks.push(t);
   }
-  for (const [t, names] of waits) {
-    for (const n of names) {
-      const other = byText.get(String(n).trim().toLowerCase());
-      if (other && other !== t && !t.after.includes(other.id)) t.after.push(other.id);
-    }
-  }
-  if (!added.length) return { ok: false, text: "Not added: no to-do had text.", added: [] };
+  if (!added.length) return { ok: false, text: "Not added: no to-do had text." };
   saveState();
   render();
   const parts = added.reduce((n, t) => n + t.steps.length, 0);
-  return { ok: true, text: `Added ${added.length} to-do${added.length > 1 ? "s" : ""}${parts ? ` with ${parts} small parts` : ""}.`, added };
+  return { ok: true, text: `Added ${added.length} to-do${added.length > 1 ? "s" : ""}${parts ? ` with ${parts} small parts` : ""}.` };
 }
 
 /** What the phone shows in its "Now" card. */
