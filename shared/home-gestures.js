@@ -146,6 +146,58 @@ function makeTask(text, { details = "", plain = false } = {}) {
   return t;
 }
 
+/**
+ * Add full to-dos from another app (for example Claude Code, through the relay).
+ * Each spec: { text, details?, due_date? "YYYY-MM-DD", due_time? "HH:MM", minutes?, importance? 1-7,
+ *   box? "q1" | "q2" | "quick" | "q4", tags?: [], in_order?: bool,
+ *   steps?: [{ text, minutes?, due_date?, details? }], after?: [text of another to-do] }
+ * "after" names a to-do in the same batch or an open to-do: this one waits for it.
+ * Returns { ok, text, added }.
+ */
+function addFullTasks(specs) {
+  const str = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  const isDate = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const isTime = (v) => typeof v === "string" && /^\d{2}:\d{2}$/.test(v);
+  const mins = (v, lo, hi) => (Number(v) > 0 ? Math.max(lo, Math.min(hi, Math.round(Number(v)))) : null);
+  const known = new Map(tagNames().map((n) => [n.toLowerCase(), n]));
+  const byText = new Map(state.tasks.filter((t) => !t.done).map((t) => [t.text.toLowerCase(), t]));
+  const added = [];
+  const waits = [];
+  for (const s of (Array.isArray(specs) ? specs : []).slice(0, 50)) {
+    const text = str(s?.text, 300);
+    if (!text) continue;
+    const t = makeTask(text, { details: str(s.details, 2000), plain: true });
+    if (!t) continue;
+    t.tags = [...new Set((Array.isArray(s.tags) ? s.tags : []).map((x) => str(String(x), 40).replace(/^#/, "")).filter(Boolean)
+      .map((x) => known.get(x.toLowerCase()) || x.charAt(0).toUpperCase() + x.slice(1)))].slice(0, 6);
+    if (Number.isInteger(s.importance) && s.importance >= 1 && s.importance <= 7) t.importance = s.importance;
+    if (QUADRANT_IDS.includes(s.box)) t.quadrant = s.box;
+    if (isDate(s.due_date)) t.dueDate = s.due_date;
+    if (isTime(s.due_time)) t.dueTime = s.due_time;
+    t.inOrder = !!s.in_order;
+    t.steps = (Array.isArray(s.steps) ? s.steps : []).slice(0, 20).map((p) => {
+      const st = str(p?.text, 200);
+      return st ? normalizeStep({ text: st, duration: mins(p.minutes, 5, 240) || 15, dueDate: isDate(p.due_date) ? p.due_date : "", details: str(p.details, 1000) }) : null;
+    }).filter(Boolean);
+    const total = t.steps.reduce((sum, p) => sum + p.duration, 0);
+    t.duration = mins(s.minutes, 5, 2400) || total || t.duration;
+    byText.set(t.text.toLowerCase(), t);
+    added.push(t);
+    waits.push([t, Array.isArray(s.after) ? s.after : []]);
+  }
+  for (const [t, names] of waits) {
+    for (const n of names) {
+      const other = byText.get(String(n).trim().toLowerCase());
+      if (other && other !== t && !t.after.includes(other.id)) t.after.push(other.id);
+    }
+  }
+  if (!added.length) return { ok: false, text: "Not added: no to-do had text.", added: [] };
+  saveState();
+  render();
+  const parts = added.reduce((n, t) => n + t.steps.length, 0);
+  return { ok: true, text: `Added ${added.length} to-do${added.length > 1 ? "s" : ""}${parts ? ` with ${parts} small parts` : ""}.`, added };
+}
+
 /** What the phone shows in its "Now" card. */
 function nowState() {
   const list = triageList();
@@ -190,8 +242,13 @@ async function onApp(m) {
     say(r.text, r.ok ? "success" : "error");
     relay?.sendApp({ type: "done", ok: r.ok, text: r.text });
     sendNow(true);
+  } else if (m.type === "tasks_add") {
+    const r = addFullTasks(m.tasks);
+    say(r.text, r.ok ? "success" : "error");
+    relay?.sendApp({ type: "done", ok: r.ok, text: r.text });
+    sendNow(true);
   } else if (m.type === "task_add") {
-    const r = m.smart ? await smartAdd(m.text) : (() => {
+    const r = m.task ? addFullTasks([m.task]) : m.smart ? await smartAdd(m.text) : (() => {
       const t = makeTask(m.text, { details: m.url || "", plain: !!m.plain });
       return { ok: !!t, text: t ? `Added to-do: “${t.text}”` : "Not added: the text is empty." };
     })();
