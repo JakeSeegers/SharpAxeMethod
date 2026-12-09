@@ -146,6 +146,33 @@ function makeTask(text, { details = "", plain = false } = {}) {
   return t;
 }
 
+/**
+ * Add full to-dos from another app (for example Claude Code, through the relay).
+ * The to-dos have the format of the export file ("sharp-axe-todos"): text, details, dueDate, dueTime,
+ * duration, importance, quadrant, tags, inOrder, steps [{ text, duration, dueDate, dueTime, details }],
+ * and "after" (ids of other to-dos in the same batch). The import code (tasksFromImport) cleans them.
+ * Returns { ok, text }.
+ */
+function addFullTasks(list) {
+  const added = tasksFromImport((Array.isArray(list) ? list : []).slice(0, 50));
+  for (const t of added) {
+    t.text = t.text.slice(0, 300);
+    t.details = t.details.slice(0, 2000);
+    t.steps = t.steps.slice(0, 20).map((s) => ({ ...s, text: String(s.text).slice(0, 200) }));
+    t.history = [];
+    t.done = false;
+    t.doneAt = 0;
+    t.createdAt = Date.now();
+    logEvent(t, "created", "from another app");
+    state.tasks.push(t);
+  }
+  if (!added.length) return { ok: false, text: "Not added: no to-do had text." };
+  saveState();
+  render();
+  const parts = added.reduce((n, t) => n + t.steps.length, 0);
+  return { ok: true, text: `Added ${added.length} to-do${added.length > 1 ? "s" : ""}${parts ? ` with ${parts} small parts` : ""}.` };
+}
+
 /** What the phone shows in its "Now" card. */
 function nowState() {
   const list = triageList();
@@ -190,8 +217,13 @@ async function onApp(m) {
     say(r.text, r.ok ? "success" : "error");
     relay?.sendApp({ type: "done", ok: r.ok, text: r.text });
     sendNow(true);
+  } else if (m.type === "tasks_add") {
+    const r = addFullTasks(m.tasks);
+    say(r.text, r.ok ? "success" : "error");
+    relay?.sendApp({ type: "done", ok: r.ok, text: r.text });
+    sendNow(true);
   } else if (m.type === "task_add") {
-    const r = m.smart ? await smartAdd(m.text) : (() => {
+    const r = m.task ? addFullTasks([m.task]) : m.smart ? await smartAdd(m.text) : (() => {
       const t = makeTask(m.text, { details: m.url || "", plain: !!m.plain });
       return { ok: !!t, text: t ? `Added to-do: “${t.text}”` : "Not added: the text is empty." };
     })();

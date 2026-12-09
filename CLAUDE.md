@@ -29,6 +29,7 @@ The user has little time. Do not give them half-connected work.
 
 - One gesture list: `gesture.setting.gestureActions` in localStorage (main page and display page, same origin). Only the main page (or the display page without it) saves it. The phone sends `map_set` app messages.
 - App messages between the phone and Sharp Axe: `now_get` / `now` (current task and timer), `do` (complete_task, next_task, timer_toggle, timer_reset), `task_add`, `done`, `timer_done`.
+- Other apps (for example Claude Code) add full to-dos with `tasks_add {tasks: [...]}` (see `addFullTasks` in `shared/home-gestures.js`). The to-dos use the export file format (`sharp-axe-todos`, version 2), cleaned by `tasksFromImport` in `index.html`: one format for files and for the relay. They send it with the Supabase Broadcast REST endpoint; Sharp Axe must be open.
 - The relay: `shared/relay.js` (Supabase Broadcast). Events: gesture, ack, info, result, app. The extension has a copy in `lib/gesture/relay.js`: keep the two copies the same.
 - Peer names: "Sharp Axe", "Display page", "Zotero extension", "Phone".
 - Claude: the key stays in the extension (`lib/assist.js`). Sharp Axe sends `sharpaxe:ai {kind: steps | parse_task | summary}`; the phone sends the app message `ai` (summary only) or asks Sharp Axe (`do: break_down`, `task_add` with `smart`).

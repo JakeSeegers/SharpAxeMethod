@@ -5328,6 +5328,23 @@ function exportTodos() {
 }
 
 /* ---- IMPORT TODOS ---- */
+// The to-dos of an export file (or of another app: see addFullTasks in shared/home-gestures.js).
+// "q3" (the old Delegate box) is no longer used: those tasks come in unsorted.
+// New ids, so links ("must finish first") are moved over to the new ids.
+function tasksFromImport(incoming) {
+  const valid = (Array.isArray(incoming) ? incoming : []).filter(t => t && typeof t.text === "string" && t.text.trim());
+  const idMap = new Map();
+  const cleaned = valid.map(t => {
+    const n = normalizeTask({ ...t, id: null, after: [] });
+    if (t.id != null) idMap.set(t.id, n.id);
+    return n;
+  });
+  cleaned.forEach((n, i) => {
+    n.after = (Array.isArray(valid[i].after) ? valid[i].after : []).map(id => idMap.get(id)).filter(id => id != null && id !== n.id);
+  });
+  return cleaned;
+}
+
 function importTodos() {
   $("#fileInput").click();
 }
@@ -5346,18 +5363,7 @@ async function handleFileImport(e) {
     } else {
       throw new Error("Unrecognized file format");
     }
-    // "q3" (the old Delegate box) is no longer used: those tasks come in unsorted.
-    // New ids, so links ("must finish first") are moved over to the new ids.
-    const valid = incoming.filter(t => t && typeof t.text === "string" && t.text.trim());
-    const idMap = new Map();
-    const cleaned = valid.map(t => {
-      const n = normalizeTask({ ...t, id: null, after: [] });
-      if (t.id != null) idMap.set(t.id, n.id);
-      return n;
-    });
-    cleaned.forEach((n, i) => {
-      n.after = (Array.isArray(valid[i].after) ? valid[i].after : []).map(id => idMap.get(id)).filter(id => id != null && id !== n.id);
-    });
+    const cleaned = tasksFromImport(incoming);
     if (cleaned.length === 0) throw new Error("No tasks found in file");
 
     let mode = "append";
